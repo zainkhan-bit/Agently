@@ -46,7 +46,6 @@ class MarkerFilter:
             elif len(candidate) <= MAX_MARKER_CHARACTERS and _PREFIX.match(candidate):
                 self._held = candidate
             else:
-                # Not a marker: let the bracket go and read what followed it again.
                 shown.append(self._space + "[")
                 self._held, self._space = "", ""
                 for later in candidate[1:]:

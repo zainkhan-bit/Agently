@@ -435,7 +435,7 @@ describe("form", () => {
     });
   });
 
-  it("turns on answering from general knowledge, and counts it as an unsaved change", async () => {
+  it("turns on answering from general knowledge", async () => {
     routes[`PATCH ${ONE}`] = () => Response.json({ ...agent, version: 4, general_answers: true });
     await edit();
     const box = screen.getByRole("checkbox", { name: /general knowledge/ });
@@ -521,6 +521,15 @@ describe("unsaved text", () => {
     expect(unloads()).toBe(false);
     expect(clicks("Dashboard")).toBe(true);
     expect(confirmMock).not.toHaveBeenCalled();
+  });
+
+  it("asks about a form where only the general knowledge setting changed", async () => {
+    await inShell();
+    const box = screen.getByRole("checkbox", { name: /general knowledge/ });
+    fireEvent.click(box);
+    expect(unloads()).toBe(true);
+    fireEvent.click(box);
+    expect(unloads()).toBe(false);
   });
 
   it.each(["Cancel", "Dashboard", "My Agents"])("asks before following %s", async (name) => {

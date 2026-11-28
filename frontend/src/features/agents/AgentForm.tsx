@@ -14,7 +14,6 @@ export type AgentFields = {
   purpose: string;
   description: string;
   instructions: string;
-  /** With documents that do not cover a question: answer from general knowledge, or say so. */
   general_answers: boolean;
 };
 

@@ -96,9 +96,7 @@ export function KnowledgeView({ workspaceId, agentId }: Props) {
   useEffect(() => {
     if (!processing) return;
     const timer = setTimeout(() => {
-      read().catch(() => {
-        // The next look, or a reload, shows the real state.
-      });
+      read().catch(() => undefined);
     }, POLL_MS);
     return () => clearTimeout(timer);
   }, [processing, list, read]);

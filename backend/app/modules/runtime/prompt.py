@@ -9,6 +9,7 @@ they are sent as assistant messages. Excerpts of the agent's documents are untru
 in the person's turn, escaped, each tagged with an id the server chose, never in the system message.
 """
 
+import html
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -52,6 +53,7 @@ If the excerpts do not answer the person's question, or there are none, you may 
 general knowledge, but say that the answer does not come from the agent's documents. Greetings, \
 thanks and small talk need no excerpts: answer them normally."""
 
+EXCERPTS_OPEN, EXCERPTS_CLOSE = "<excerpts>\n", "\n</excerpts>\n\n"
 BYTES_PER_TOKEN = 3  # an estimate on the safe side for most text; spending has its own limit
 TOKENS_PER_MESSAGE = 20
 
@@ -94,11 +96,10 @@ def build_prompt(
     ``history`` holds questions with their answers, oldest first. Unanswered questions are not
     sent again: a provider that refused one would refuse the whole conversation from then on.
     """
-    system_text = f"{RULES}\n\n{_configuration(version)}"
+    rules = [RULES]
     if knowledge is not None:
-        policy = GENERAL if knowledge.general_answers else NOT_FOUND
-        system_text = f"{RULES}\n\n{KNOWLEDGE_RULES}\n\n{policy}\n\n{_configuration(version)}"
-    system = Message(Role.SYSTEM, system_text)
+        rules += [KNOWLEDGE_RULES, GENERAL if knowledge.general_answers else NOT_FOUND]
+    system = Message(Role.SYSTEM, "\n\n".join([*rules, _configuration(version)]))
     question = _wrap(content)
     left = token_budget - _tokens(system) - _tokens(Message(Role.USER, question))
     if left < 0:
@@ -108,15 +109,14 @@ def build_prompt(
     blocks: list[str] = []
     for excerpt in knowledge.excerpts if knowledge is not None else ():
         block = _excerpt(len(sent) + 1, excerpt)
-        # The first excerpt also pays for the <excerpts> tags around them all.
-        cost = _size(block + "\n") + (_size("<excerpts>\n</excerpts>\n\n") if not sent else 0)
+        cost = _size(block + "\n") + (0 if sent else _size(EXCERPTS_OPEN + EXCERPTS_CLOSE))
         if cost > left:
             break
         left -= cost
         sent.append(excerpt)
         blocks.append(block)
     if blocks:
-        question = "<excerpts>\n" + "\n".join(blocks) + "\n</excerpts>\n\n" + question
+        question = EXCERPTS_OPEN + "\n".join(blocks) + EXCERPTS_CLOSE + question
 
     kept: list[Message] = []
     for asked, answer in reversed(history):
@@ -136,7 +136,7 @@ def _configuration(version: AgentVersion) -> str:
 
 
 def _escape(text: str) -> str:
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return html.escape(text, quote=False)
 
 
 def _wrap(text: str) -> str:

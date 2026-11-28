@@ -163,6 +163,8 @@ def store_sources(db: Session, answer: StoredMessage, cited: Sequence[Excerpt]) 
     Call it with the agent locked, as storing the answer does: deleting a source takes the same
     lock, so a source missing now stays missing, and is recorded as deleted instead of failing.
     """
+    if not cited:
+        return
     ids = {excerpt.source_id for excerpt in cited}
     present = set(
         db.scalars(
@@ -206,9 +208,8 @@ def sources_of(
     )
     found: dict[int, list[SourceOut]] = {}
     for sequence, source_id, name, page in rows:
-        kept = source_id is not None
         found.setdefault(sequence, []).append(
-            SourceOut(name=name if kept else None, page=page if kept else None)
+            SourceOut(name=name, page=page if source_id is not None else None)
         )
     return found
 

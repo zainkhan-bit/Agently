@@ -74,7 +74,6 @@ class AgentVersion(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     instructions: Mapped[str] = mapped_column(Text, nullable=False)
     # Always empty until Slice 3.1 defines real models.
     model: Mapped[str | None] = mapped_column(String(100))
-    # With documents that do not cover a question: answer from general knowledge, or say so.
     general_answers: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )

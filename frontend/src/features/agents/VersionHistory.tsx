@@ -25,7 +25,7 @@ type State =
 
 function changes({ changed, restored_from }: VersionSummary): string {
   if (changed === null) return "Created";
-  const fields = `Changed: ${changed.map((field) => field.replace("_", " ")).join(", ")}`;
+  const fields = `Changed: ${changed.map((field) => field.replaceAll("_", " ")).join(", ")}`;
   return restored_from === null ? fields : `Restored from version ${restored_from}. ${fields}`;
 }
 

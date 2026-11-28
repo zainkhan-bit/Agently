@@ -95,10 +95,7 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
       .then(({ data }) => {
         if (current) setHasDocuments(data.items.some((source) => source.status === "ready"));
       })
-      .catch(() => {
-        // Unknown: the server sends excerpts only when there are documents, and the page says
-        // so where documents are added.
-      });
+      .catch(() => undefined);
     return () => {
       current = false;
     };
@@ -494,7 +491,7 @@ function MessageItem({ message, agentName }: { message: ChatMessage; agentName: 
 }
 
 /** Each document and page once, first cited first; every deleted document as one. */
-export function sourceLabels(sources: Source[]): string[] {
+function sourceLabels(sources: Source[]): string[] {
   const labels: string[] = [];
   for (const { name, page } of sources) {
     const label =
