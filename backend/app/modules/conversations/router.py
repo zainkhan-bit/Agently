@@ -18,7 +18,6 @@ from app.modules.conversations.models import Conversation
 from app.modules.conversations.schemas import (
     ConversationOut,
     ConversationPage,
-    MessageOut,
     MessagePage,
 )
 from app.modules.identity.dependencies import Db
@@ -78,5 +77,4 @@ def list_messages(
 ) -> MessagePage:
     """The newest page without ``before``; the one before it with the last ``next_before``."""
     rows, next_before = service.list_messages(db, context, agent.id, conversation.id, before)
-    items = [MessageOut.model_validate(row, from_attributes=True) for row in rows]
-    return MessagePage(items=items, next_before=next_before)
+    return MessagePage(items=service.messages_out(db, rows), next_before=next_before)

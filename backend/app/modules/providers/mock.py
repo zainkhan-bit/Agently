@@ -25,7 +25,8 @@ CHARACTERS_PER_TOKEN = 4
 CHARACTERS_PER_PIECE = 20
 SLOW_PIECE_SECONDS = 0.4
 _ANSWER = re.compile(r'<user_answer field="(\w+)">\n(.*?)\n</user_answer>', re.DOTALL)
-_CHAT = re.compile(r"<user_message>\n(.*)\n</user_message>", re.DOTALL)
+# The person's message ends the last turn; excerpts of the agent's documents may come before it.
+_CHAT = re.compile(r"<user_message>\n(.*)\n</user_message>\Z", re.DOTALL)
 _FAILURES = {
     "timeout": ProviderTimeoutError,
     "rate_limited": ProviderRateLimitError,
@@ -77,7 +78,7 @@ class MockProvider:
         yield completion
 
     def _text(self, messages: Sequence[Message]) -> str:
-        chat = _CHAT.fullmatch(messages[-1].content)
+        chat = _CHAT.search(messages[-1].content)
         if chat:
             if self._scenario == "malformed":
                 return " \n "

@@ -17,7 +17,17 @@ from app.core.config import get_settings
 from app.core.errors import AppError, ConflictError, NotFoundError
 from app.core.text import check_text, is_blank
 from app.modules.agents.service import ensure_can_run, lock_agent
-from app.modules.conversations.models import ASSISTANT, ROLES, USER, Conversation, StoredMessage
+from app.modules.conversations.models import (
+    ASSISTANT,
+    ROLES,
+    USER,
+    Conversation,
+    MessageSource,
+    StoredMessage,
+)
+from app.modules.conversations.schemas import MessageOut, SourceOut
+from app.modules.knowledge.models import KnowledgeSource
+from app.modules.knowledge.retrieval import Excerpt
 from app.modules.workspaces.service import WorkspaceContext
 
 MESSAGE_PAGE = 50
@@ -145,6 +155,75 @@ def store_message(
     db.add(stored)
     db.flush()
     return stored
+
+
+def store_sources(db: Session, answer: StoredMessage, cited: Sequence[Excerpt]) -> None:
+    """Record what an answer cites, first cited first. Does not commit.
+
+    Call it with the agent locked, as storing the answer does: deleting a source takes the same
+    lock, so a source missing now stays missing, and is recorded as deleted instead of failing.
+    """
+    ids = {excerpt.source_id for excerpt in cited}
+    present = set(
+        db.scalars(
+            select(KnowledgeSource.id).where(
+                KnowledgeSource.id.in_(ids), KnowledgeSource.agent_id == answer.agent_id
+            )
+        )
+    )
+    db.add_all(
+        MessageSource(
+            conversation_id=answer.conversation_id,
+            agent_id=answer.agent_id,
+            message_sequence=answer.sequence,
+            position=position,
+            source_id=excerpt.source_id if excerpt.source_id in present else None,
+            page=excerpt.page,
+            chunk_sequence=excerpt.sequence,
+        )
+        for position, excerpt in enumerate(cited)
+    )
+    db.flush()
+
+
+def sources_of(
+    db: Session, conversation_id: uuid.UUID, sequences: Sequence[int]
+) -> dict[int, list[SourceOut]]:
+    """The cited documents of these messages, by sequence. A deleted one has no name or page."""
+    rows = db.execute(
+        select(
+            MessageSource.message_sequence,
+            MessageSource.source_id,
+            KnowledgeSource.name,
+            MessageSource.page,
+        )
+        .outerjoin(KnowledgeSource, KnowledgeSource.id == MessageSource.source_id)
+        .where(
+            MessageSource.conversation_id == conversation_id,
+            MessageSource.message_sequence.in_(list(sequences)),
+        )
+        .order_by(MessageSource.message_sequence, MessageSource.position)
+    )
+    found: dict[int, list[SourceOut]] = {}
+    for sequence, source_id, name, page in rows:
+        kept = source_id is not None
+        found.setdefault(sequence, []).append(
+            SourceOut(name=name if kept else None, page=page if kept else None)
+        )
+    return found
+
+
+def messages_out(db: Session, messages: Sequence[StoredMessage]) -> list[MessageOut]:
+    """Messages as returned, each answer with the documents it cites."""
+    if not messages:
+        return []
+    cited = sources_of(db, messages[0].conversation_id, [m.sequence for m in messages])
+    return [
+        MessageOut.model_validate(message, from_attributes=True).model_copy(
+            update={"sources": cited.get(message.sequence, [])}
+        )
+        for message in messages
+    ]
 
 
 def lock_conversation(

@@ -21,6 +21,13 @@ class ConversationPage(BaseModel):
     total: int
 
 
+class SourceOut(BaseModel):
+    """A document an answer cites. Both empty when the document was deleted since."""
+
+    name: str | None
+    page: int | None
+
+
 class MessageOut(BaseModel):
     id: uuid.UUID
     sequence: int
@@ -29,6 +36,7 @@ class MessageOut(BaseModel):
     agent_version: int | None
     request_id: uuid.UUID | None  # to repeat the request of a message that was never answered
     created_at: UtcDatetime
+    sources: list[SourceOut] = []  # answers only: the documents it cites, first cited first
 
 
 class MessagePage(BaseModel):

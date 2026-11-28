@@ -80,6 +80,7 @@ def test_a_member_starts_lists_reads_and_deletes_a_conversation(c, db_session) -
     ]
     assert set(page["items"][0]) == {
         "id", "sequence", "role", "content", "agent_version", "request_id", "created_at",
+        "sources",
     }  # fmt: skip
     assert page["next_before"] is None
     listed = c.member.get(c.chats).json()

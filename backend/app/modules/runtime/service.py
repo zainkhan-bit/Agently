@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.orm import Session, aliased
 
 from app.core import clock
@@ -32,7 +32,10 @@ from app.modules.conversations.service import (
     check_message,
     lock_conversation,
     store_message,
+    store_sources,
 )
+from app.modules.knowledge.models import READY, KnowledgeSource
+from app.modules.knowledge.retrieval import Excerpt, get_retriever
 from app.modules.providers.contract import (
     KNOWN_ERRORS,
     Completion,
@@ -44,6 +47,7 @@ from app.modules.providers.contract import (
     TextPiece,
 )
 from app.modules.providers.selection import current_disclosure, current_model
+from app.modules.runtime.citations import MarkerFilter, check
 from app.modules.runtime.models import (
     CANCELLED,
     FAILED,
@@ -52,7 +56,7 @@ from app.modules.runtime.models import (
     TIMED_OUT,
     Execution,
 )
-from app.modules.runtime.prompt import build_prompt
+from app.modules.runtime.prompt import Knowledge, build_prompt
 from app.modules.workspaces.service import WorkspaceContext
 
 logger = logging.getLogger(__name__)
@@ -121,6 +125,9 @@ class Run:
     execution_id: uuid.UUID | None = None
     version: int = 0
     prompt: list[Message] = field(default_factory=list, repr=False)
+    # What the model was given from the agent's documents, S1 first; None without documents,
+    # and then the answer is stored exactly as the model wrote it.
+    excerpts: list[Excerpt] | None = field(default=None, repr=False)
     provider: Provider | None = None
     _started: float = field(default_factory=time.monotonic)
     _settled: bool = False
@@ -136,6 +143,8 @@ class Run:
             return
         maximum = get_settings().assistant_message_max_characters
         length = 0
+        markers = MarkerFilter() if self.excerpts is not None else None
+        shown: list[str] = []
         completion: Completion | None = None
         failure: AppError | None = None
         call = self._call = _Call(self.provider, self.prompt)
@@ -156,8 +165,13 @@ class Run:
                     length += len(item.text)
                     if length > maximum:
                         failure = AnswerInvalidError()
-                    else:
+                    elif markers is None:
                         yield item.text
+                    else:
+                        text = markers.feed(item.text)
+                        shown.append(text)
+                        if text:
+                            yield text
                 elif isinstance(item, Completion):
                     completion = item
                 else:
@@ -170,7 +184,14 @@ class Run:
         if failure is not None:
             self._settle(_status_of(failure), failure.code)
             raise failure
-        self._store(completion)
+        if markers is None:
+            self._store(completion, completion.text)
+            return
+        rest = markers.finish()
+        if rest:
+            shown.append(rest)
+            yield rest
+        self._store(completion, "".join(shown), markers.cited)
 
     def _interrupted(self) -> AppError | None:
         """Whether someone stopped this run, or gave it up. Gives the connection back at once."""
@@ -209,12 +230,12 @@ class Run:
             self._holds_slot = False
             _slots.release()
 
-    def _store(self, completion: Completion) -> None:
+    def _store(self, completion: Completion, text: str, cited: list[int] | None = None) -> None:
         self._ending = (FAILED, "internal_error")
         failure: AppError | None = None
         tokens = (completion.input_tokens, completion.output_tokens)
         try:
-            self._store_answer(completion)
+            self._store_answer(completion, text, cited)
         except MessageInvalidError:
             failure = AnswerInvalidError()
         except BusyError:
@@ -225,7 +246,8 @@ class Run:
             self._settle(_status_of(failure), failure.code, *tokens)
             raise failure
 
-    def _store_answer(self, completion: Completion) -> None:
+    def _store_answer(self, completion: Completion, text: str, cited: list[int] | None) -> None:
+        """``text`` is what the person saw; ``cited`` the ids of the markers taken out of it."""
         # 404 if the conversation, the agent or the membership is gone by now.
         lock_conversation(self.db, self.context, self.agent_id, self.conversation_id)
         execution = self.db.scalar(
@@ -244,9 +266,12 @@ class Run:
             self.agent_id,
             self.conversation_id,
             role=ASSISTANT,
-            content=completion.text,
+            content=text,
             agent_version=self.version,
         )
+        if cited is not None and self.excerpts is not None:
+            kept, execution.citations_dropped = check(cited, len(self.excerpts))
+            store_sources(self.db, answer, [self.excerpts[number - 1] for number in kept])
         execution.status = SUCCEEDED
         execution.answer_sequence = answer.sequence
         execution.input_tokens = completion.input_tokens
@@ -471,12 +496,14 @@ def _accept(
         )
     ).one()
     end = question.sequence if question is not None else conversation.message_count + 1
+    knowledge = _knowledge(db, context, agent.id, version, content)
     prompt = build_prompt(
         version,
         _history(db, conversation, end, settings.runtime_history_messages),
         content,
         token_budget=settings.runtime_input_token_budget,
-    ).messages
+        knowledge=knowledge,
+    )
     if question is None:
         question = store_message(
             db,
@@ -509,9 +536,43 @@ def _accept(
         question,
         execution_id=execution.id,
         version=version.number,
-        prompt=prompt,
+        prompt=prompt.messages,
+        excerpts=prompt.excerpts if knowledge is not None else None,
         provider=provider,
     )
+
+
+def _knowledge(
+    db: Session,
+    context: WorkspaceContext,
+    agent_id: uuid.UUID,
+    version: AgentVersion,
+    content: str,
+) -> Knowledge | None:
+    """The best excerpts for this message, or None when the agent has no ready document.
+
+    Searches with the start of the message only, as long as a search question may be.
+    """
+    has_documents = db.scalar(
+        select(
+            exists().where(
+                KnowledgeSource.workspace_id == context.workspace.id,
+                KnowledgeSource.agent_id == agent_id,
+                KnowledgeSource.status == READY,
+            )
+        )
+    )
+    if not has_documents:
+        return None
+    settings = get_settings()
+    excerpts = get_retriever().search(
+        db,
+        context.workspace.id,
+        agent_id,
+        content[: settings.knowledge_search_question_max_chars],
+        settings.runtime_excerpts_per_turn,
+    )
+    return Knowledge(excerpts, general_answers=version.general_answers)
 
 
 def _question(

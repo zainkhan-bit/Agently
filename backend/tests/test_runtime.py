@@ -615,7 +615,7 @@ def test_a_stream_closed_before_it_was_read_gives_its_slot_back(
     slots = service.threading.BoundedSemaphore(8)
     monkeypatch.setattr(service, "_slots", slots)
     run = accept(r, db_session)
-    response = router._events(run, run.question, None)
+    response = router._events(db_session, run, run.question, None)
     scope, receive, send, sent = _closed_early(spec_version)
 
     async def call():

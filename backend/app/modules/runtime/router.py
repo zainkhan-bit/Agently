@@ -8,6 +8,7 @@ import anyio
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.core.errors import AppError, RateLimitError
@@ -15,6 +16,7 @@ from app.modules.agents.dependencies import AgentInWorkspace
 from app.modules.conversations.dependencies import OwnConversation, never_cached
 from app.modules.conversations.models import StoredMessage
 from app.modules.conversations.schemas import MessageOut
+from app.modules.conversations.service import messages_out
 from app.modules.identity import throttle
 from app.modules.identity.dependencies import CurrentUser, Db
 from app.modules.providers.selection import CurrentProvider, check_disclosure
@@ -47,11 +49,9 @@ class AnswerOut(BaseModel):
     answer: MessageOut
 
 
-def _out(message: StoredMessage, answer: StoredMessage) -> AnswerOut:
-    return AnswerOut(
-        message=MessageOut.model_validate(message, from_attributes=True),
-        answer=MessageOut.model_validate(answer, from_attributes=True),
-    )
+def _out(db: Session, message: StoredMessage, answer: StoredMessage) -> AnswerOut:
+    question, reply = messages_out(db, [message, answer])
+    return AnswerOut(message=question, answer=reply)
 
 
 def count_message(_: OwnConversation, context: MemberContext, user: CurrentUser, db: Db) -> None:
@@ -76,7 +76,7 @@ def send_message(
     """``disclosure`` is the notice the person saw. A message sent under another is not sent on."""
     found = service.find_answer(db, conversation, request_id=body.request_id, content=body.content)
     if found is not None:
-        return _out(*found)
+        return _out(db, *found)
     check_disclosure(disclosure)
     run = service.accept(
         db,
@@ -90,7 +90,7 @@ def send_message(
     try:
         for _ in run.pieces():
             pass
-        return _out(run.question, run.answer)
+        return _out(db, run.question, run.answer)
     finally:
         run.close()
 
@@ -111,7 +111,7 @@ def stream_message(
     """
     found = service.find_answer(db, conversation, request_id=body.request_id, content=body.content)
     if found is not None:
-        return _events(None, *found)
+        return _events(db, None, *found)
     check_disclosure(disclosure)
     run = service.accept(
         db,
@@ -122,7 +122,7 @@ def stream_message(
         request_id=body.request_id,
         content=body.content,
     )
-    return _events(run, run.question, None)
+    return _events(db, run, run.question, None)
 
 
 class StopAnswer(BaseModel):
@@ -147,9 +147,9 @@ def stop_answer(
 
 
 def _events(
-    run: service.Run | None, question: StoredMessage, answer: StoredMessage | None
+    db: Session, run: service.Run | None, question: StoredMessage, answer: StoredMessage | None
 ) -> StreamingResponse:
-    body = _Events(run, question, answer)
+    body = _Events(db, run, question, answer)
     headers = {
         # no-transform: a compressing proxy would hold the pieces back.
         "Cache-Control": "private, no-store, no-transform",
@@ -180,8 +180,13 @@ class _Events:
     """The events of one answer. Closing it closes the run, whether reading began or not."""
 
     def __init__(
-        self, run: service.Run | None, question: StoredMessage, answer: StoredMessage | None
+        self,
+        db: Session,
+        run: service.Run | None,
+        question: StoredMessage,
+        answer: StoredMessage | None,
     ) -> None:
+        self._db = db
         self._run = run
         self._events = self._make(question, answer)
 
@@ -202,7 +207,7 @@ class _Events:
         run = self._run
         yield _event("message", _message(question))
         if run is None:
-            yield _event("done", _out(question, answer).model_dump(mode="json"))
+            yield _event("done", _out(self._db, question, answer).model_dump(mode="json"))
             return
         failure: AppError | None = None
         try:
@@ -215,7 +220,7 @@ class _Events:
         if failure is not None:
             yield _event("error", {"code": failure.code, "message": failure.message})
         else:
-            yield _event("done", _out(run.question, run.answer).model_dump(mode="json"))
+            yield _event("done", _out(self._db, run.question, run.answer).model_dump(mode="json"))
 
 
 def _message(message: StoredMessage) -> dict:
