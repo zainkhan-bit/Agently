@@ -56,6 +56,8 @@ class KnowledgeSource(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Index("uq_knowledge_sources_storage_name", "storage_name", unique=True),
         # For the chunks' foreign key: a chunk names the workspace and agent of its own source.
         UniqueConstraint("id", "agent_id", "workspace_id"),
+        # For the sources an answer cites: a source of the answer's own agent.
+        UniqueConstraint("id", "agent_id"),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False)

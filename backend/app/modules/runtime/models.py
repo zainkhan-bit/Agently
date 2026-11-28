@@ -73,6 +73,7 @@ class Execution(UUIDPrimaryKeyMixin, Base):
             unique=True,
             postgresql_where=f"status = '{SUCCEEDED}'",
         ),
+        CheckConstraint("citations_dropped >= 0", name="citations_dropped_not_negative"),
         Index("ix_executions_conversation_id", "conversation_id"),
         Index("ix_executions_agent_id_agent_version", "agent_id", "agent_version"),
     )
@@ -91,6 +92,8 @@ class Execution(UUIDPrimaryKeyMixin, Base):
     input_tokens: Mapped[int | None] = mapped_column(BigInteger)
     output_tokens: Mapped[int | None] = mapped_column(BigInteger)
     duration_ms: Mapped[int | None] = mapped_column(Integer)
+    # Citations of sources the answer was not given, removed before it was stored.
+    citations_dropped: Mapped[int | None] = mapped_column(Integer)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Someone asked to stop it. The run itself records the end, once its call has ended.

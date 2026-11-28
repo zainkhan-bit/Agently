@@ -88,3 +88,43 @@ class StoredMessage(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     # Chosen by the client for what the person wrote, so that a repeated request is recognised.
     request_id: Mapped[uuid.UUID | None] = mapped_column()
+
+
+class MessageSource(UUIDPrimaryKeyMixin, Base):
+    """A document an answer cites, checked by the server against what the model was given.
+
+    Holds no name: that is read from the source, so a deleted document leaves only "deleted".
+    """
+
+    __tablename__ = "message_sources"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["conversation_id", "agent_id"],
+            ["conversations.id", "conversations.agent_id"],
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["conversation_id", "message_sequence"],
+            ["messages.conversation_id", "messages.sequence"],
+            ondelete="CASCADE",
+        ),
+        # A source of the answer's own agent. Deleting it keeps the row and empties only the
+        # source, so the answer still shows that it cited something.
+        ForeignKeyConstraint(
+            ["source_id", "agent_id"],
+            ["knowledge_sources.id", "knowledge_sources.agent_id"],
+            ondelete="SET NULL (source_id)",
+        ),
+        UniqueConstraint("conversation_id", "message_sequence", "position"),
+        CheckConstraint("position >= 0", name="position_not_negative"),
+        CheckConstraint("page IS NULL OR page >= 1", name="page_positive"),
+        Index("ix_message_sources_source_id", "source_id"),
+    )
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    agent_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    message_sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)  # order of first citation
+    source_id: Mapped[uuid.UUID | None] = mapped_column()
+    page: Mapped[int | None] = mapped_column(Integer)
+    chunk_sequence: Mapped[int] = mapped_column(Integer, nullable=False)

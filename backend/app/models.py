@@ -2,7 +2,7 @@
 
 from app.core.database import Base
 from app.modules.agents.models import Agent, AgentVersion
-from app.modules.conversations.models import Conversation, StoredMessage
+from app.modules.conversations.models import Conversation, MessageSource, StoredMessage
 from app.modules.identity.models import AuthThrottleEvent, User, UserSession
 from app.modules.jobs.models import Job
 from app.modules.knowledge.models import KnowledgeChunk, KnowledgeSource
@@ -21,6 +21,7 @@ __all__ = [
     "KnowledgeChunk",
     "KnowledgeSource",
     "Membership",
+    "MessageSource",
     "ProviderSpend",
     "StoredMessage",
     "User",

@@ -30,6 +30,7 @@ APP_TABLES = {
     "knowledge_sources",
     "knowledge_chunks",
     "jobs",
+    "message_sources",
 }
 
 
