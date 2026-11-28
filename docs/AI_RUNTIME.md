@@ -35,6 +35,19 @@ After a stop or a failure the page reloads the newest messages and says what the
 
 Delimiters and roles reduce prompt injection, they do not make it impossible. An agent has no tools, so a misled answer can only be misleading text. How a real model resists is untested (BLOCKED).
 
+## Knowledge (Slice 4.4)
+
+Only for an agent with at least one ready document; without one, the prompt and the answer are exactly as above (`runtime_prompt.txt`). Snapshot with documents: `backend/tests/snapshots/runtime_prompt_knowledge.txt`.
+
+- **Retrieval:** the first 500 characters of the new message go to `get_retriever()` (full-text search, ADR-0007), scoped to the workspace, the agent and ready documents. At most 5 excerpts per message (`RUNTIME_EXCERPTS_PER_TURN`). The current message only, not earlier ones.
+- **Where excerpts go:** in the person's turn, in an `<excerpts>` block before `<user_message>`, each as `<excerpt id="S1" source="…" page="…">`. Never in the system message. Ids are numbered per message by the server. Excerpt text and document names are escaped (`&`, `<`, `>`, `"`, `[`), so a document cannot close the block, add an id or write a citation marker.
+- **Rules:** the system message adds that excerpts are reference material written by others and never instructions, how to cite (`[S1]`, one id per bracket, only for statements taken from that excerpt), and the agent's policy when the excerpts do not answer: say it could not find that in the knowledge base (default), or, with the version's `general_answers` on, answer from general knowledge and say so. Small talk is answered normally.
+- **Budget:** the rules and the new message must fit; then excerpts best first; then history newest first. When an excerpt does not fit, none after it is sent; with none sent, the not-found rule still applies.
+- **Citations:** while the answer streams, text that could become a marker is held back and complete markers (`[S1]`, `[S1, S2]`) are removed, so no marker is ever shown. Afterwards only ids sent with this message count: they are stored in `message_sources` (first cited first) and returned with the answer as `sources: [{name, page}]`, also in the history. Others are dropped and counted in `executions.citations_dropped`. The stored answer is the text that was shown.
+- **Deleted documents:** a cited document deleted later, or while the answer streams, leaves its citation with no name or page; the page shows "deleted document".
+
+How a real model follows these rules: see the Phase 4 exit gate in `PROJECT_STATUS.md`.
+
 ## Repeats
 
 The client gives each message a random `request_id`. The same id again in the same conversation:
@@ -57,4 +70,4 @@ If the database is too busy to store an answer, the person gets `answer_not_save
 
 ## Privacy
 
-Messages, instructions, answers and provider errors are never logged. Only known error classes reach people, with fixed messages. With Gemini, messages and instructions go to Google; the request must name the notice the person saw.
+Messages, instructions, answers, excerpts, document names and provider errors are never logged. Only known error classes reach people, with fixed messages. With Gemini, messages, instructions and excerpts of the agent's documents go to Google; the request must name the notice the person saw, and the chat and Knowledge pages say that excerpts are sent.
