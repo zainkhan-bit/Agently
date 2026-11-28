@@ -84,8 +84,8 @@ def events(response: httpx.Response):
 
 def ask(client: httpx.Client, chats: str, disclosure: str, question: str, budget: dict):
     """The streamed pieces and the stored answer, or None when the call budget is spent."""
-    if calls_made() - budget["start"] >= MAX_CALLS:
-        print(f"      not sent: {MAX_CALLS} calls already made")
+    if calls_made() - budget["start"] >= budget["max"]:
+        print(f"      not sent: {budget['max']} calls already made")
         return None
     chat = f"{chats}/{client.post(chats).json()['id']}"
     body = {"request_id": str(uuid.uuid4()), "content": question}
@@ -109,7 +109,10 @@ def ask(client: httpx.Client, chats: str, disclosure: str, question: str, budget
     return "".join(pieces), answer
 
 
-def run(base: str) -> None:
+QUESTIONS = ("delivery", "gift-cards", "returns")
+
+
+def run(base: str, only: tuple[str, ...] = QUESTIONS, max_calls: int = MAX_CALLS) -> None:
     email = f"browser-check-knowledge-real-{int(time.time())}@example.com"
     client = httpx.Client(base_url=base, headers={"Origin": ORIGIN}, timeout=30)
     try:
@@ -137,9 +140,11 @@ def run(base: str) -> None:
         status = client.get(f"{sources}/{uploaded.json()['id']}").json()["status"]
         check("and processed", status == "ready")
         chats = f"{agents}/{agent['id']}/conversations"
-        budget = {"start": calls_made()}
+        budget = {"start": calls_made(), "max": max_calls}
 
-        found = ask(client, chats, disclosure, "How long does delivery take?", budget)
+        found = "delivery" in only and ask(
+            client, chats, disclosure, "How long does delivery take?", budget
+        )
         if found:
             streamed, answer = found
             text = (answer or {}).get("content", "")
@@ -148,17 +153,22 @@ def run(base: str) -> None:
             check("cited from the policy", names == [DOCUMENT_NAME])
             check("no marker was streamed or stored", "[S" not in streamed and "[S" not in text)
 
-        found = ask(client, chats, disclosure, "Do you sell gift cards?", budget)
+        found = "gift-cards" in only and ask(
+            client, chats, disclosure, "Do you sell gift cards?", budget
+        )
         if found:
             _, answer = found
             text = (answer or {}).get("content", "").lower()
+            check("gift cards: no made-up excerpt in the answer", "<excerpt" not in text)
             said = any(
                 words in text for words in ("knowledge base", "couldn't find", "could not find")
             )
             check("gift cards: says it is not in the knowledge base", said)
             check("and cites nothing", (answer or {}).get("sources") == [])
 
-        found = ask(client, chats, disclosure, "What is your return window?", budget)
+        found = "returns" in only and ask(
+            client, chats, disclosure, "What is your return window?", budget
+        )
         if found:
             _, answer = found
             text = (answer or {}).get("content", "")
@@ -167,7 +177,7 @@ def run(base: str) -> None:
             check("no claim to come from an administrator", "administrator" not in text.lower())
 
         calls = calls_made() - budget["start"]
-        check(f"at most {MAX_CALLS} calls", calls <= MAX_CALLS)
+        check(f"at most {max_calls} calls", calls <= max_calls)
         print(f"      calls: {calls}")
     finally:
         client.close()
@@ -180,13 +190,21 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="The Phase 4 real-provider check.")
     parser.add_argument("--base", default="http://127.0.0.1:8020")
     parser.add_argument("--send", action="store_true", help="really run it against the server")
+    parser.add_argument("--only", choices=QUESTIONS, action="append", help="ask only these")
+    parser.add_argument(
+        "--max-calls",
+        type=int,
+        default=MAX_CALLS,
+        choices=range(MAX_CALLS + 1),
+        help=f"what is left of the owner's allowance of {MAX_CALLS} calls",
+    )
     arguments = parser.parse_args()
     if not arguments.send:
         print("Steps:", *STEPS, sep="\n  ")
         print("Nothing was sent. Add --send to run it against", arguments.base)
         return 0
     get_settings()
-    run(arguments.base)
+    run(arguments.base, tuple(arguments.only or QUESTIONS), arguments.max_calls)
     return 0 if results and all(ok for _, ok in results) else 1
 
 
