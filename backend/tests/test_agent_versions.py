@@ -408,3 +408,33 @@ def test_deleting_an_agent_with_rollbacks_removes_everything(v, db_session) -> N
     assert v.owner.delete(v.one).status_code == 204
     assert db_session.scalar(select(AgentVersion.id)) is None
     assert v.owner.get(f"{v.one}/versions").status_code == 404
+
+
+def test_answering_from_general_knowledge_is_off_unless_turned_on(v) -> None:
+    assert v.owner.get(v.one).json()["general_answers"] is False
+    turned_on = edit(v.member, v.one, 3, general_answers=True)
+    assert (turned_on["general_answers"], turned_on["version"]) == (True, 4)
+    assert history(v.owner, v.one)["items"][0]["changed"] == ["general_answers"]
+    assert v.owner.get(version_url(v.owner, v.one, 4)).json()["general_answers"] is True
+    assert v.owner.get(version_url(v.owner, v.one, 3)).json()["general_answers"] is False
+
+
+def test_rolling_back_restores_the_general_answers_setting(v) -> None:
+    edit(v.owner, v.one, 3, general_answers=True)
+    assert roll_back(v.owner, v.one, 3, 4).status_code == 200
+    assert v.owner.get(v.one).json()["general_answers"] is False
+
+
+@pytest.mark.parametrize("value", ["yes", 1, None, "true"])
+def test_the_general_answers_setting_must_be_true_or_false(v, value) -> None:
+    response = v.owner.patch(v.one, json={"version": 3, "general_answers": value})
+    assert response.status_code == 422
+    response = v.owner.post(
+        v.url, json={"name": "A", "instructions": "B", "general_answers": value}
+    )
+    assert response.status_code == 422
+
+
+def test_an_agent_can_be_created_answering_from_general_knowledge(v) -> None:
+    created = create(v.owner, v.url, general_answers=True)
+    assert created["general_answers"] is True

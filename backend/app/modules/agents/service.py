@@ -37,7 +37,7 @@ TRANSITIONS = {
     "restore": ({ARCHIVED}, PAUSED),
 }
 
-CONFIGURATION = ("name", "purpose", "description", "instructions", "model")
+CONFIGURATION = ("name", "purpose", "description", "instructions", "model", "general_answers")
 
 AgentWithVersion = tuple[Agent, AgentVersion]
 

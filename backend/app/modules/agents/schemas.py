@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StrictBool
 from pydantic_core import PydanticCustomError
 
 from app.core.text import Name, check_text, is_blank
@@ -50,6 +50,8 @@ class AgentCreate(BaseModel):
     description: Description = None
     instructions: Instructions
     model: Model = None
+    # With documents that do not cover a question: answer from general knowledge, or say so.
+    general_answers: StrictBool = False
 
 
 class AgentUpdate(BaseModel):
@@ -63,8 +65,9 @@ class AgentUpdate(BaseModel):
     description: Description = None
     instructions: Instructions = ""
     model: Model = None
+    general_answers: StrictBool = False
 
-    def changes(self) -> dict[str, str | None]:
+    def changes(self) -> dict[str, str | bool | None]:
         return self.model_dump(exclude_unset=True, exclude={"version"})
 
 
@@ -85,6 +88,7 @@ class AgentSummary(BaseModel):
 
 class AgentOut(AgentSummary):
     instructions: str
+    general_answers: bool
 
 
 class Rollback(BaseModel):
@@ -112,6 +116,7 @@ class VersionOut(VersionBase):
     description: str | None
     instructions: str
     model: str | None
+    general_answers: bool
 
 
 class VersionPage(BaseModel):

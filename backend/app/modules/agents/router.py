@@ -49,7 +49,11 @@ def _summary(agent: Agent, version: AgentVersion) -> AgentSummary:
 
 
 def _out(agent: Agent, version: AgentVersion) -> AgentOut:
-    return AgentOut(**_summary(agent, version).model_dump(), instructions=version.instructions)
+    return AgentOut(
+        **_summary(agent, version).model_dump(),
+        instructions=version.instructions,
+        general_answers=version.general_answers,
+    )
 
 
 def _version_base(version: AgentVersion, saved_by: str | None) -> dict[str, Any]:
@@ -156,6 +160,7 @@ def get_version(
         description=version.description,
         instructions=version.instructions,
         model=version.model,
+        general_answers=version.general_answers,
     )
 
 
