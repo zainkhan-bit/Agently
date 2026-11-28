@@ -52,7 +52,7 @@ from app.modules.runtime.models import (
     TIMED_OUT,
     Execution,
 )
-from app.modules.runtime.prompt import build_messages
+from app.modules.runtime.prompt import build_prompt
 from app.modules.workspaces.service import WorkspaceContext
 
 logger = logging.getLogger(__name__)
@@ -471,12 +471,12 @@ def _accept(
         )
     ).one()
     end = question.sequence if question is not None else conversation.message_count + 1
-    prompt = build_messages(
+    prompt = build_prompt(
         version,
         _history(db, conversation, end, settings.runtime_history_messages),
         content,
         token_budget=settings.runtime_input_token_budget,
-    )
+    ).messages
     if question is None:
         question = store_message(
             db,

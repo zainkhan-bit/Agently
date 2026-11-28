@@ -72,6 +72,8 @@ class Settings(BaseSettings):
     runtime_history_messages: int = Field(default=20, ge=0, le=200)
     runtime_input_token_budget: int = Field(default=32_000, gt=0, le=200_000)
     runtime_max_output_tokens: int = Field(default=4_000, gt=0, le=65_536)
+    # Excerpts of the agent's documents sent with one message (never more than search returns).
+    runtime_excerpts_per_turn: int = Field(default=5, ge=0, le=100)
 
     # Agent and workspace writes: the wait for each lock, and idleness while holding locks.
     write_lock_timeout_seconds: int = Field(default=5, gt=0, le=3600)
