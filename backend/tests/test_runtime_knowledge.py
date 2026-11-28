@@ -16,7 +16,7 @@ from sqlalchemy import delete, select
 
 from app.models import Agent, Execution, KnowledgeSource
 from app.modules.providers.contract import Completion, TextPiece
-from app.modules.runtime.prompt import GENERAL, NOT_FOUND
+from app.modules.runtime.prompt import GENERAL, NO_MATCH, NOT_FOUND
 from tests.auth_helpers import configure
 from tests.test_agents_api import create, s
 from tests.test_conversations import c
@@ -85,7 +85,7 @@ def test_no_match_still_calls_the_model_with_the_not_found_rule(r, db_session) -
     response = send(r, "Hello there")
     assert response.status_code == 201
     assert NOT_FOUND in sent(r)[0].content
-    assert "<excerpts>" not in sent(r)[-1].content
+    assert sent(r)[-1].content.startswith(NO_MATCH)
     assert response.json()["answer"]["sources"] == []
 
 

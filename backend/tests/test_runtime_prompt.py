@@ -10,6 +10,7 @@ from app.modules.knowledge.retrieval import Excerpt
 from app.modules.providers.contract import Role
 from app.modules.runtime.prompt import (
     GENERAL,
+    NO_MATCH,
     NOT_FOUND,
     ContextTooLargeError,
     Knowledge,
@@ -170,11 +171,13 @@ def test_excerpts_are_numbered_in_rank_order() -> None:
     assert 'id="S1" source="policy.txt">' in block  # no page attribute for text files
 
 
-def test_strict_policy_says_not_found_and_sends_no_empty_block() -> None:
+def test_strict_policy_says_not_found_and_says_that_nothing_matched() -> None:
     prompt = ask()
     assert NOT_FOUND in prompt.messages[0].content
     assert GENERAL not in prompt.messages[0].content
-    assert "<excerpts>" not in prompt.messages[-1].content
+    # Said outright: with no block at all, a real model once wrote one of its own.
+    assert prompt.messages[-1].content.startswith(NO_MATCH)
+    assert "<excerpt " not in prompt.messages[-1].content
 
 
 def test_strict_policy_with_excerpts_still_says_not_found_when_they_do_not_answer() -> None:
@@ -213,8 +216,12 @@ def test_when_no_excerpt_fits_the_turn_counts_as_no_match() -> None:
     base = sum(len(m.content.encode()) // 3 + 20 for m in ask().messages)
     prompt = ask(excerpt("long " * 2_000), budget=base + 10)
     assert prompt.excerpts == []
-    assert "<excerpts>" not in prompt.messages[-1].content
+    assert prompt.messages[-1].content.startswith(NO_MATCH)
     assert NOT_FOUND in prompt.messages[0].content
+
+
+def test_the_model_is_told_never_to_invent_excerpts() -> None:
+    assert "never write excerpt tags" in ask().messages[0].content
 
 
 def test_rules_and_question_alone_must_fit_with_documents_too() -> None:
