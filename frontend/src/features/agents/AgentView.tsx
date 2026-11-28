@@ -13,7 +13,7 @@ import { usePageRouter } from "@/lib/usePageRouter";
 
 import { AgentMissing } from "./AgentMissing";
 import { changeFailure } from "./failure";
-import { agentPath, agentsPath, chatsPath, versionsPath } from "./paths";
+import { agentPath, agentsPath, chatsPath, knowledgePath, versionsPath } from "./paths";
 import { type Agent, type AgentStatus, STATUS_LABEL } from "./types";
 import { useAgent } from "./useAgent";
 
@@ -130,6 +130,16 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
       >
         Chat with this agent
       </Link>
+      <p>
+        <Link
+          href={knowledgePath(workspaceId, agent.id)}
+          onClick={focusContentOnFollow}
+          className="underline"
+        >
+          Knowledge
+        </Link>
+        : the documents this agent answers from.
+      </p>
       <section aria-labelledby="actions-heading" className="flex flex-col gap-4">
         <h2 id="actions-heading" className="font-semibold">
           Actions
