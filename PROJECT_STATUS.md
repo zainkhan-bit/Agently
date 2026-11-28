@@ -721,7 +721,7 @@ Real check: `backend/scripts/knowledge_check.py` against a temporary server with
 | Real provider | PASS after one fix, 4 calls | `scripts/knowledge_check.py` | See the Phase 4 exit gate |
 
 - **Review:** a simplification pass (five reviewers): 12 changes applied (one prompt join, `html.escape`, no source lookup when nothing is cited, explicit swallowed errors, a test that a changed checkbox alone counts as unsaved), about 20 skipped. Then one independent Claude reviewer, reading only (the owner's rule). Fixed: **P1**, the marker filter's prefix regular expression backtracked, so a long run of spaces after `[S1` repeated in an answer could hold the stream for minutes (now one pass; a timing test); P2, the Knowledge page stopped checking after one failed check; P3s: an older list response could overwrite a newer one, and the chat notice is now checked again after every answer. Not fixed (P3): an answer made only of markers fails as invalid when it is stored; the answer length limit counts markers; `[[S1]]` leaves `[]`.
-- **`/verify`:** see the line under this slice's commit below.
+- **`/verify`:** `READY_FOR_SHIP tree=a5906fb42bee checks=tests not_covered=none` (1125 s), on the finished code; only this line changed after it.
 - **Known limitations:**
   - Retrieval uses the current message only.
   - The chat notice's "excerpts" wording comes from a separate check of the agent's documents (at page load and after each answer); the server does not check which wording was shown.
