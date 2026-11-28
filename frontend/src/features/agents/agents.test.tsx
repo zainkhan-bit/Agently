@@ -29,6 +29,7 @@ const agent = {
   purpose: "Help people",
   description: null as string | null,
   instructions: "Be kind.",
+  general_answers: false,
 };
 const currentPage = `GET ${LIST}?archived=false&limit=100&offset=0`;
 let routes: Record<string, () => Response | Promise<Response>>;
@@ -349,6 +350,7 @@ describe("form", () => {
       purpose: "",
       description: "",
       instructions: "Be kind.",
+      general_answers: false,
     });
     expect(confirmMock).not.toHaveBeenCalled();
   });
@@ -429,7 +431,26 @@ describe("form", () => {
       purpose: "Help people",
       description: "New",
       instructions: "Be kind.",
+      general_answers: false,
     });
+  });
+
+  it("turns on answering from general knowledge, and counts it as an unsaved change", async () => {
+    routes[`PATCH ${ONE}`] = () => Response.json({ ...agent, version: 4, general_answers: true });
+    await edit();
+    const box = screen.getByRole("checkbox", { name: /general knowledge/ });
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+    submit();
+    await waitFor(() => expect(sent("PATCH")).toHaveLength(1));
+    expect(JSON.parse(sent("PATCH")[0][1]!.body as string)).toMatchObject({ general_answers: true });
+  });
+
+  it("shows the saved setting when editing", async () => {
+    routes[`GET ${ONE}`] = () => Response.json({ ...agent, general_answers: true });
+    await edit();
+    expect(screen.getByRole("checkbox", { name: /general knowledge/ })).toBeChecked();
   });
 
   it("keeps the text when someone else saved first, and loads theirs only after asking", async () => {

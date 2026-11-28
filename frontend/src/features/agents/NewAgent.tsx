@@ -15,7 +15,7 @@ import { agentPath, agentsPath, describePath } from "./paths";
 import type { Agent } from "./types";
 import { useBuilder } from "./useBuilder";
 
-const EMPTY = { name: "", purpose: "", description: "", instructions: "" };
+const EMPTY = { name: "", purpose: "", description: "", instructions: "", general_answers: false };
 
 export function NewAgent({ workspaceId }: { workspaceId: string }) {
   const router = usePageRouter();

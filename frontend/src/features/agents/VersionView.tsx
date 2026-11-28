@@ -155,6 +155,10 @@ export function VersionView({ workspaceId, agentId, versionId }: Props) {
               <dd className={textClass}>{version[field] ?? "Not set"}</dd>
             </div>
           ))}
+          <div>
+            <dt className="font-medium">Answers from general knowledge</dt>
+            <dd>{version.general_answers ? "Yes" : "No"}</dd>
+          </div>
         </dl>
       </section>
       <section aria-labelledby="rollback-heading" className="flex flex-col gap-4">

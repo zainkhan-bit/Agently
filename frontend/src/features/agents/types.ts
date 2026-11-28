@@ -10,7 +10,8 @@ export type AgentSummary = {
   description: string | null;
 };
 
-export type Agent = AgentSummary & { instructions: string };
+/** `general_answers`: with documents that do not cover a question, answer from general knowledge. */
+export type Agent = AgentSummary & { instructions: string; general_answers: boolean };
 
 export type AgentPage = { items: AgentSummary[]; total: number };
 
@@ -31,6 +32,7 @@ export type Version = VersionBase & {
   purpose: string | null;
   description: string | null;
   instructions: string;
+  general_answers: boolean;
 };
 
 export type VersionPage = { items: VersionSummary[]; next_before: number | null };

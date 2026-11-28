@@ -218,7 +218,7 @@ describe("draft", () => {
     type(/^Name/, "Mine");
     create();
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/workspaces/w1/agents/a9"));
-    expect(JSON.parse(posts()[1][1]!.body as string)).toEqual({ ...draft, name: "Mine" });
+    expect(JSON.parse(posts()[1][1]!.body as string)).toEqual({ ...draft, name: "Mine", general_answers: false });
     expect(unloads()).toBe(false);
   });
 

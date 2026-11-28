@@ -41,6 +41,7 @@ const version = {
   description: null as string | null,
   instructions: "Then.",
   model: null,
+  general_answers: true,
 };
 
 let routes: Record<string, () => Response | Promise<Response>>;
@@ -166,6 +167,14 @@ describe("VersionView", () => {
     }
     expect(screen.queryByText("Now.")).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
+    const setting = screen.getByText("Answers from general knowledge");
+    expect(setting.nextElementSibling).toHaveTextContent("Yes");
+  });
+
+  it("names the general answers setting in words when it changed", async () => {
+    routes[`GET ${LIST}`] = () => page([entry(3, { changed: ["general_answers"] })]);
+    await showHistory();
+    expect(screen.getByText(/Changed: general answers/)).toBeInTheDocument();
   });
 
   it("says what it was restored from", async () => {

@@ -78,6 +78,7 @@ export function EditAgent({ workspaceId, agentId }: { workspaceId: string; agent
             purpose: agent.purpose ?? "",
             description: agent.description ?? "",
             instructions: agent.instructions,
+            general_answers: agent.general_answers,
           }}
           submitLabel="Save changes"
           cancelHref={path}

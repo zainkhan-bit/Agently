@@ -14,9 +14,11 @@ export type AgentFields = {
   purpose: string;
   description: string;
   instructions: string;
+  /** With documents that do not cover a question: answer from general knowledge, or say so. */
+  general_answers: boolean;
 };
 
-type Field = keyof AgentFields;
+type Field = Exclude<keyof AgentFields, "general_answers">;
 
 /** The server's limits. It enforces them too. */
 const FIELDS: { field: Field; label: string; maximum: number; rows: number; required: boolean }[] =
@@ -31,8 +33,8 @@ const FIELDS: { field: Field; label: string; maximum: number; rows: number; requ
 const count = (text: string) => [...text].length;
 const number = (value: number) => value.toLocaleString("en-US");
 
-function check(values: AgentFields): Partial<AgentFields> {
-  const errors: Partial<AgentFields> = {};
+function check(values: AgentFields): Partial<Record<Field, string>> {
+  const errors: Partial<Record<Field, string>> = {};
   for (const { field, label, maximum, required } of FIELDS) {
     const trimmed = values[field].trim();
     // The server keeps the spaces around instructions, so they count.
@@ -71,12 +73,14 @@ type Props = {
 export function AgentForm(props: Props) {
   const { initial, submitLabel, cancelHref, checkHint, onSave, errorHelp, locked = false, onEdited } = props;
   const [values, setValues] = useState(initial);
-  const [errors, setErrors] = useState<Partial<AgentFields>>({});
+  const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [failure, setFailure] = useState<unknown>(null);
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
   const form = useRef<HTMLFormElement>(null);
-  const edited = FIELDS.some(({ field }) => values[field] !== initial[field]);
+  const edited =
+    FIELDS.some(({ field }) => values[field] !== initial[field]) ||
+    values.general_answers !== initial.general_answers;
   useUnsavedChanges(edited, !onEdited);
   useEffect(() => onEdited?.(edited), [edited, onEdited]);
 
@@ -156,6 +160,26 @@ export function AgentForm(props: Props) {
           </div>
         );
       })}
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center gap-2">
+          <input
+            id="agent-general_answers"
+            type="checkbox"
+            checked={values.general_answers}
+            disabled={pending || locked}
+            aria-describedby="agent-general_answers-help"
+            onChange={(event) => setValues({ ...values, general_answers: event.target.checked })}
+          />
+          <label htmlFor="agent-general_answers">
+            Answer from general knowledge when the documents don&apos;t cover it
+          </label>
+        </div>
+        <p id="agent-general_answers-help">
+          Off: when the agent&apos;s documents don&apos;t answer a question, it says it couldn&apos;t
+          find that in the knowledge base. On: it answers anyway and says the answer is not from
+          the documents. Agents without documents are not affected.
+        </p>
+      </div>
       {failure !== null && (
         <div className="flex flex-col gap-2">
           <p role="alert">{failureText(failure, checkHint)} Your text is still here.</p>

@@ -150,14 +150,17 @@ function Builder({
     inFlight.current = true;
     setPending(true);
     try {
-      const { data } = await apiPost<{ draft: AgentFields; sample: boolean }>(
+      const { data } = await apiPost<{
+        draft: Omit<AgentFields, "general_answers">;
+        sample: boolean;
+      }>(
         `${builderPath(workspaceId)}/drafts?disclosure=${disclosure}`,
         answers,
       );
       const { name, purpose, description, instructions } = data.draft;
       setDraft((previous) => ({
         id: (previous?.id ?? 0) + 1,
-        values: { name, purpose, description, instructions },
+        values: { name, purpose, description, instructions, general_answers: false },
         sample: data.sample,
       }));
     } catch (error) {
