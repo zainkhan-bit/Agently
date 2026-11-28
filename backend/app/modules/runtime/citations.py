@@ -11,8 +11,8 @@ import re
 # Long enough for a few grouped ids, short enough that a stray "[" never holds the stream for long.
 MAX_MARKER_CHARACTERS = 32
 _FULL = re.compile(r"\[S\d{1,3}(?:\s{0,2},\s{0,2}S\d{1,3})*\]")
-# Text that a few more characters could still turn into a complete marker.
-_PREFIX = re.compile(r"\[(?:S\d{0,3}(?:\s{0,2}(?:,\s{0,2}(?:S\d{0,3})?)?)*)?\Z")
+_DIGIT = re.compile(r"\d")
+_SPACE = re.compile(r"\s")
 _ID = re.compile(r"S(\d{1,3})")
 _SPACES = " \t"
 
@@ -43,7 +43,7 @@ class MarkerFilter:
             if _FULL.fullmatch(candidate):
                 self.cited.extend(int(number) for number in _ID.findall(candidate))
                 self._held, self._space = "", ""
-            elif len(candidate) <= MAX_MARKER_CHARACTERS and _PREFIX.match(candidate):
+            elif len(candidate) <= MAX_MARKER_CHARACTERS and _could_become_marker(candidate):
                 self._held = candidate
             else:
                 shown.append(self._space + "[")
@@ -57,6 +57,40 @@ class MarkerFilter:
         else:
             shown.append(self._space + character)
             self._space = ""
+
+
+def _could_become_marker(text: str) -> bool:
+    """Whether more characters could still make ``text`` (which starts with "[") a complete
+    marker. One pass from left to right: a regular expression for this would backtrack, and a
+    long run of spaces after "[S1" could then hold the stream for seconds."""
+    position, end = 1, len(text)
+    while True:
+        if position == end:
+            return True
+        if text[position] != "S":
+            return False
+        position += 1
+        digits = _run(text, position, _DIGIT, 3)
+        position += digits
+        if position == end:
+            return True
+        if digits == 0 or _DIGIT.match(text[position]):
+            return False  # an id needs one to three digits
+        position += _run(text, position, _SPACE, 2)
+        if position == end:
+            return True
+        if text[position] != ",":
+            return False  # "]" would have completed it; anything else never will
+        position += 1
+        position += _run(text, position, _SPACE, 2)
+
+
+def _run(text: str, start: int, kind: re.Pattern[str], most: int) -> int:
+    """How many characters of ``kind`` follow ``start``, up to ``most``."""
+    count = 0
+    while count < most and start + count < len(text) and kind.match(text[start + count]):
+        count += 1
+    return count
 
 
 def check(cited: list[int], given: int) -> tuple[list[int], int]:

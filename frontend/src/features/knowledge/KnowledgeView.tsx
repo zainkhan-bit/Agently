@@ -67,11 +67,17 @@ export function KnowledgeView({ workspaceId, agentId }: Props) {
   const inFlight = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const shown = useRef<KnowledgeSource[]>([]);
+  // Only the newest request may change the list: an older one may answer last.
+  const requests = useRef(0);
+  // Bumped when a check fails, so that the next one is still made.
+  const [failedChecks, setFailedChecks] = useState(0);
 
   const read = useCallback(async () => {
+    const request = ++requests.current;
     const { data } = await apiFetch<SourcePage>(`${path}?limit=${SOURCES_PAGE}`, {
       cache: "no-store",
     });
+    if (request !== requests.current) return;
     const changed = changes(shown.current, data.items);
     if (changed) setStatus(changed);
     shown.current = data.items;
@@ -96,10 +102,10 @@ export function KnowledgeView({ workspaceId, agentId }: Props) {
   useEffect(() => {
     if (!processing) return;
     const timer = setTimeout(() => {
-      read().catch(() => undefined);
+      read().catch(() => setFailedChecks((count) => count + 1));
     }, POLL_MS);
     return () => clearTimeout(timer);
-  }, [processing, list, read]);
+  }, [processing, list, read, failedChecks]);
 
   async function upload(event: FormEvent) {
     event.preventDefault();

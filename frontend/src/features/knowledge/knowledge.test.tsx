@@ -212,6 +212,21 @@ describe("knowledge", () => {
     expect(listCalls()).toHaveLength(after);
   });
 
+  it("keeps checking after one check failed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let reads = 0;
+    routes[`GET ${SOURCES}`] = () => {
+      reads += 1;
+      if (reads === 2) return fail(503, "busy", "Busy.");
+      return listed(source("a", { status: reads === 1 ? "processing" : "ready" }))();
+    };
+    await view();
+    await screen.findByText("Processing…");
+    await act(async () => vi.advanceTimersByTimeAsync(3_000));
+    await act(async () => vi.advanceTimersByTimeAsync(3_000));
+    expect(await screen.findByText("Ready")).toBeInTheDocument();
+  });
+
   it("deletes only after confirming", async () => {
     routes[`GET ${SOURCES}`] = listed(source("a"));
     routes[`DELETE ${SOURCES}/a`] = () => {

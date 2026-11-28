@@ -1,5 +1,7 @@
 """Citation markers: held back while an answer streams, checked against what the model was given."""
 
+import time
+
 import pytest
 
 from app.modules.runtime.citations import MarkerFilter, check
@@ -76,3 +78,12 @@ def test_only_given_ids_survive_and_the_rest_are_counted() -> None:
     assert check([2, 1, 2, 7, 0, 7], given=2) == ([2, 1], 3)
     assert check([], given=0) == ([], 0)
     assert check([1], given=0) == ([], 1)
+
+
+@pytest.mark.parametrize("filler", [" " * 28, ",  " * 9, "\n" * 28, ", S1 " * 5])
+def test_text_that_almost_looks_like_markers_is_filtered_quickly(filler) -> None:
+    started = time.monotonic()
+    text, cited, _ = run(("[S1" + filler + "x") * 1_000)
+    assert time.monotonic() - started < 2
+    assert cited == []
+    assert text.count("x") == 1_000

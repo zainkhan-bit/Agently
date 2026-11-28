@@ -86,6 +86,8 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
   const composer = useRef<HTMLTextAreaElement>(null);
   // Whether excerpts of the agent's documents go with each message: the notice then says so.
   const [hasDocuments, setHasDocuments] = useState(false);
+  // Checked when the page opens and after every answer, as documents may become ready meanwhile.
+  const [answers, setAnswers] = useState(0);
 
   useEffect(() => {
     let current = true;
@@ -99,7 +101,7 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
     return () => {
       current = false;
     };
-  }, [workspaceId, agentId]);
+  }, [workspaceId, agentId, answers]);
 
   const load = useCallback(async () => {
     setHistory({ kind: "loading" });
@@ -273,6 +275,7 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
       answering.current = null;
     }
     if (answered) {
+      setAnswers((count) => count + 1);
       setOutcome({ text: "Answer complete.", alert: false });
     } else if (refused) {
       // A new message refused before anything was stored: the text goes back where it was typed.

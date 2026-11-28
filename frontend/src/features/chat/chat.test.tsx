@@ -610,6 +610,25 @@ describe("sources", () => {
     expect(await screen.findByText(/excerpts of its documents are sent to Google Gemini/)).toBeInTheDocument();
   });
 
+  it("name document excerpts once a document became ready during the conversation", async () => {
+    routes["GET /api/workspaces/w1/agent-builder"] = () =>
+      Response.json({ available: true, disclosure: "gemini_free" });
+    let ready = false;
+    routes[`GET ${SOURCES}`] = () =>
+      Response.json({ items: [document(ready ? "ready" : "processing")], total: 1 });
+    const stream = live();
+    routes[`POST ${STREAM}`] = stream.response;
+    view();
+    await screen.findByText(/conversation so far and the agent's instructions are sent/);
+    ready = true;
+    type("Hi");
+    fireEvent.click(button("Send"));
+    stream.push(event("message", message(1, "user", "Hi")));
+    stream.push(event("done", { message: message(1, "user", "Hi"), answer: message(2, "assistant", "Hello") }));
+    stream.end();
+    expect(await screen.findByText(/excerpts of its documents are sent to Google Gemini/)).toBeInTheDocument();
+  });
+
   it("keep the usual notice when no document is ready", async () => {
     routes["GET /api/workspaces/w1/agent-builder"] = () =>
       Response.json({ available: true, disclosure: "gemini_free" });
