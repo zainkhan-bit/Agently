@@ -17,6 +17,13 @@ export const chatsPath = (workspaceId: string, agentId: string) =>
 export const chatPath = (workspaceId: string, agentId: string, conversationId: string) =>
   `${chatsPath(workspaceId, agentId)}/${encodeURIComponent(conversationId)}`;
 
+export const knowledgePath = (workspaceId: string, agentId: string) =>
+  `${agentPath(workspaceId, agentId)}/knowledge`;
+
+/** On the server only: the agent's documents. */
+export const sourcesPath = (workspaceId: string, agentId: string) =>
+  `${agentPath(workspaceId, agentId)}/sources`;
+
 export const describePath = (workspaceId: string) => `${agentsPath(workspaceId)}/new/describe`;
 
 /** On the server only. */

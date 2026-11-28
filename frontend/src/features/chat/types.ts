@@ -1,3 +1,6 @@
+/** A document an answer cites. Both null when the document was deleted since. */
+export type Source = { name: string | null; page: number | null };
+
 /** Message text was written by a person or a model: render it as text only, never as HTML. */
 export type ChatMessage = {
   id: string;
@@ -8,6 +11,8 @@ export type ChatMessage = {
   /** Set for what the person sent: repeating it can never store it twice. */
   request_id: string | null;
   created_at: string;
+  /** Answers only: the documents it cites, checked by the server, first cited first. */
+  sources: Source[];
 };
 
 export type MessagePage = { items: ChatMessage[]; next_before: number | null };

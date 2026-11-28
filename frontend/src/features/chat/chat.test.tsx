@@ -37,7 +37,10 @@ const message = (sequence: number, role: "user" | "assistant", content: string):
   agent_version: role === "assistant" ? 2 : null,
   request_id: role === "user" ? `r${sequence}` : null,
   created_at: "2026-11-26T10:00:00Z",
+  sources: [],
 });
+const SOURCES = `${AGENT}/sources`;
+const document = (status: string) => ({ id: "d1", name: "policy.txt", status });
 
 let routes: Record<string, (init?: RequestInit) => Response | Promise<Response>>;
 const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -112,6 +115,7 @@ beforeEach(() => {
     "GET /api/workspaces/w1/agent-builder": () =>
       Response.json({ available: true, disclosure: "none" }),
     [`GET ${CHAT}/messages`]: page([]),
+    [`GET ${SOURCES}`]: () => Response.json({ items: [], total: 0 }),
   };
 });
 
@@ -531,6 +535,89 @@ describe("chat", () => {
     const stop = stopCalls()[0];
     expect(stop?.[1]?.keepalive).toBe(true);
     expect(JSON.parse(String(stop?.[1]?.body))).toEqual({ request_id: sentBody().request_id });
+  });
+});
+
+describe("sources", () => {
+  const cited = (...sources: { name: string | null; page: number | null }[]) => ({
+    ...message(2, "assistant", "Delivery takes 3 to 5 days."),
+    sources,
+  });
+
+  it("are shown under an answer from the history, each document and page once", async () => {
+    routes[`GET ${CHAT}/messages`] = page([
+      message(1, "user", "How long?"),
+      cited(
+        { name: "policy.txt", page: null },
+        { name: "terms.pdf", page: 3 },
+        { name: "policy.txt", page: null },
+        { name: null, page: null },
+        { name: null, page: null },
+      ),
+    ]);
+    view();
+    expect(
+      await screen.findByText("Sources: policy.txt; terms.pdf, page 3; deleted document"),
+    ).toBeInTheDocument();
+  });
+
+  it("are not mentioned for an answer that cites nothing", async () => {
+    routes[`GET ${CHAT}/messages`] = page([message(1, "user", "Hi"), message(2, "assistant", "Hello")]);
+    view();
+    await screen.findByText("Hello");
+    expect(screen.queryByText(/Sources:/)).toBeNull();
+  });
+
+  it("appear only with the finished answer, never while it streams", async () => {
+    const stream = live();
+    routes[`POST ${STREAM}`] = stream.response;
+    view();
+    await screen.findByLabelText("Message");
+    type("How long?");
+    fireEvent.click(button("Send"));
+    stream.push(event("message", message(1, "user", "How long?")));
+    stream.push(event("piece", { text: "Delivery takes" }));
+    await screen.findByText("Delivery takes");
+    expect(screen.queryByText(/Sources:/)).toBeNull();
+    stream.push(
+      event("done", {
+        message: message(1, "user", "How long?"),
+        answer: cited({ name: "policy.txt", page: null }),
+      }),
+    );
+    stream.end();
+    expect(await screen.findByText("Sources: policy.txt")).toBeInTheDocument();
+  });
+
+  it("show a document name as text, never as markup", async () => {
+    routes[`GET ${CHAT}/messages`] = page([
+      message(1, "user", "Hi"),
+      cited({ name: "<b>bold</b><img src=x onerror=alert(1)>", page: null }),
+    ]);
+    const { container } = view();
+    expect(
+      await screen.findByText("Sources: <b>bold</b><img src=x onerror=alert(1)>"),
+    ).toBeInTheDocument();
+    expect(container.querySelector("b, img")).toBeNull();
+  });
+
+  it("make the notice name document excerpts when the agent has ready documents", async () => {
+    routes["GET /api/workspaces/w1/agent-builder"] = () =>
+      Response.json({ available: true, disclosure: "gemini_free" });
+    routes[`GET ${SOURCES}`] = () =>
+      Response.json({ items: [document("failed"), document("ready")], total: 2 });
+    view();
+    expect(await screen.findByText(/excerpts of its documents are sent to Google Gemini/)).toBeInTheDocument();
+  });
+
+  it("keep the usual notice when no document is ready", async () => {
+    routes["GET /api/workspaces/w1/agent-builder"] = () =>
+      Response.json({ available: true, disclosure: "gemini_free" });
+    routes[`GET ${SOURCES}`] = () =>
+      Response.json({ items: [document("processing")], total: 1 });
+    view();
+    const notice = await screen.findByText(/sent to Google Gemini/);
+    expect(notice).toHaveTextContent("Your messages, the conversation so far and the agent's instructions are");
   });
 });
 

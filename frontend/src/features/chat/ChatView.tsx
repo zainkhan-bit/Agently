@@ -8,16 +8,17 @@ import { ErrorRetry } from "@/components/ErrorRetry";
 import { PageHeading } from "@/components/PageHeading";
 import { AgentMissing } from "@/features/agents/AgentMissing";
 import { noticeText } from "@/features/agents/disclosure";
-import { chatPath, chatsPath } from "@/features/agents/paths";
+import { chatPath, chatsPath, sourcesPath } from "@/features/agents/paths";
 import { useAgent } from "@/features/agents/useAgent";
 import { useBuilder } from "@/features/agents/useBuilder";
+import { SOURCES_PAGE, type SourcePage } from "@/features/knowledge/types";
 import { WorkspaceMissing } from "@/features/workspaces/WorkspaceMissing";
 import { ApiError, apiFetch, errorMessage, NetworkError } from "@/lib/api";
 import { usePageRouter } from "@/lib/usePageRouter";
 
 import { StreamBrokenError, streamMessage } from "./stream";
 import { formatTime } from "./time";
-import type { ChatMessage, MessagePage } from "./types";
+import type { ChatMessage, MessagePage, Source } from "./types";
 
 const MAX_CHARACTERS = 8_000;
 const textClass = "break-words whitespace-pre-wrap";
@@ -83,6 +84,25 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
   const controller = useRef<AbortController | null>(null);
   const answering = useRef<string | null>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
+  // Whether excerpts of the agent's documents go with each message: the notice then says so.
+  const [hasDocuments, setHasDocuments] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    apiFetch<SourcePage>(`${sourcesPath(workspaceId, agentId)}?limit=${SOURCES_PAGE}`, {
+      cache: "no-store",
+    })
+      .then(({ data }) => {
+        if (current) setHasDocuments(data.items.some((source) => source.status === "ready"));
+      })
+      .catch(() => {
+        // Unknown: the server sends excerpts only when there are documents, and the page says
+        // so where documents are added.
+      });
+    return () => {
+      current = false;
+    };
+  }, [workspaceId, agentId]);
 
   const load = useCallback(async () => {
     setHistory({ kind: "loading" });
@@ -405,7 +425,9 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
       </div>
       <form onSubmit={submit} className="flex flex-col gap-2">
         <p role="note" id="chat-notice" aria-live="polite" className="font-semibold">
-          {disclosure !== null ? noticeText(disclosure, "chat") : ""}
+          {disclosure !== null
+            ? noticeText(disclosure, hasDocuments ? "chatKnowledge" : "chat")
+            : ""}
         </p>
         <label htmlFor="chat-message" className="font-medium">
           Message
@@ -464,8 +486,22 @@ function MessageItem({ message, agentName }: { message: ChatMessage; agentName: 
         </span>
       </span>
       <p className={textClass}>{message.content}</p>
+      {!mine && message.sources.length > 0 && (
+        <p className={`text-sm ${textClass}`}>Sources: {sourceLabels(message.sources).join("; ")}</p>
+      )}
     </li>
   );
+}
+
+/** Each document and page once, first cited first; every deleted document as one. */
+export function sourceLabels(sources: Source[]): string[] {
+  const labels: string[] = [];
+  for (const { name, page } of sources) {
+    const label =
+      name === null ? "deleted document" : page === null ? name : `${name}, page ${page}`;
+    if (!labels.includes(label)) labels.push(label);
+  }
+  return labels;
 }
 
 function ConversationMissing({ workspaceId, agentId }: { workspaceId: string; agentId: string }) {

@@ -13,6 +13,9 @@ export type Disclosure = keyof typeof NOTICES;
 const SUBJECTS = {
   answers: "Your answers are",
   chat: "Your messages, the conversation so far and the agent's instructions are",
+  chatKnowledge:
+    "Your messages, the conversation so far, the agent's instructions and excerpts of its documents are",
+  knowledge: "When people chat with this agent, excerpts of these documents are",
 } as const;
 
 export const isDisclosure = (value: unknown): value is Disclosure =>
