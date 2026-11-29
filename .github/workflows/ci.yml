@@ -14,7 +14,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Every commit on main gets its own result; a newer push only cancels a pull request's run.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   backend:
@@ -37,7 +38,8 @@ jobs:
           --health-retries 20
     env:
       DATABASE_URL: postgresql+psycopg://agently:agently-ci@localhost:5432/agently
-      ENVIRONMENT: test
+      # As in a local run (backend/.env.example): the test fixtures pin what they need.
+      ENVIRONMENT: development
       MODEL_PROVIDER: mock
       # A skipped test fails the run: a missing database can never look like a pass.
       REQUIRE_DATABASE_TESTS: "1"
