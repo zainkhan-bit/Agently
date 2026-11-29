@@ -6,6 +6,7 @@ from app.modules.conversations.models import Conversation, MessageSource, Stored
 from app.modules.identity.models import AuthThrottleEvent, User, UserSession
 from app.modules.jobs.models import Job
 from app.modules.knowledge.models import KnowledgeChunk, KnowledgeSource
+from app.modules.memory.models import MemoryNote, MemorySetting
 from app.modules.providers.tables import ProviderSpend
 from app.modules.runtime.models import Execution
 from app.modules.workspaces.models import Membership, Workspace
@@ -21,6 +22,8 @@ __all__ = [
     "KnowledgeChunk",
     "KnowledgeSource",
     "Membership",
+    "MemoryNote",
+    "MemorySetting",
     "MessageSource",
     "ProviderSpend",
     "StoredMessage",

@@ -31,6 +31,8 @@ APP_TABLES = {
     "knowledge_chunks",
     "jobs",
     "message_sources",
+    "memory_notes",
+    "memory_settings",
 }
 
 

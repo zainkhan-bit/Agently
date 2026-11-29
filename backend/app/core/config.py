@@ -75,6 +75,10 @@ class Settings(BaseSettings):
     # Excerpts of the agent's documents sent with one message (never more than search returns).
     runtime_excerpts_per_turn: int = Field(default=5, ge=0, le=100)
 
+    # Memory notes go into every message, so these caps bound what every message costs.
+    memory_notes_per_agent: int = Field(default=30, gt=0, le=200)
+    memory_note_max_chars: int = Field(default=300, gt=0, le=2_000)
+
     # Agent and workspace writes: the wait for each lock, and idleness while holding locks.
     write_lock_timeout_seconds: int = Field(default=5, gt=0, le=3600)
     write_idle_timeout_seconds: int = Field(default=30, gt=0, le=3600)
