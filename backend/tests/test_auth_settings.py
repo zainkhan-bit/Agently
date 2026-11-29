@@ -66,7 +66,7 @@ def unset_environment(env, monkeypatch):
     monkeypatch.delenv("ENVIRONMENT", raising=False)
     monkeypatch.delenv("SESSION_COOKIE_SECURE", raising=False)
     monkeypatch.setitem(Settings.model_config, "env_file", None)
-    env(TRUSTED_PROXY_HOPS="1")
+    env(TRUSTED_PROXY_HOPS="1", TOOL_FINGERPRINT_KEY="k" * 32)
 
 
 def test_unset_environment_means_production(unset_environment) -> None:
@@ -111,8 +111,23 @@ def test_production_starts_when_configured(env) -> None:
         TRUSTED_PROXY_HOPS="1",
         SESSION_COOKIE_SECURE="true",
         MODEL_PROVIDER="",  # a developer's backend/.env may name the mock
+        TOOL_FINGERPRINT_KEY="k" * 32,
     )
     create_app()
+
+
+@pytest.mark.parametrize("key", ["", "k" * 31])
+def test_production_requires_a_tool_fingerprint_key(env, key) -> None:
+    env(
+        ENVIRONMENT="production",
+        TRUSTED_PROXY_HOPS="1",
+        SESSION_COOKIE_SECURE="true",
+        MODEL_PROVIDER="",
+        TOOL_FINGERPRINT_KEY=key,
+    )
+    with pytest.raises(RuntimeError, match="TOOL_FINGERPRINT_KEY") as caught:
+        create_app()
+    assert "kkkk" not in str(caught.value)
 
 
 def test_default_throttle_limits() -> None:

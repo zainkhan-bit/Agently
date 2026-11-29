@@ -13,27 +13,41 @@ class Role(StrEnum):
     SYSTEM = "system"
     USER = "user"
     ASSISTANT = "assistant"
+    TOOL = "tool"  # what a tool returned, or why it did not run: untrusted data
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """A model's wish to use a tool. Untrusted: asking for something permits nothing."""
+
+    id: str
+    name: str = field(repr=False)
+    arguments: str = field(repr=False)  # JSON text, unchecked
+
+
+@dataclass(frozen=True)
+class ToolDefinition:
+    """A tool offered to the model for one call. Comes from the server's registry only."""
+
+    name: str
+    description: str
+    parameters: dict  # JSON schema of the arguments
 
 
 @dataclass(frozen=True)
 class Message:
     role: Role
     content: str = field(repr=False)  # private text must not reach logs
+    # On an assistant message: the tools it asked for. On a tool message: which call it answers.
+    tool_calls: tuple[ToolCall, ...] = ()
+    tool_call_id: str | None = None
 
     def __post_init__(self) -> None:
         Role(self.role)  # raises for anything else
-
-
-@dataclass(frozen=True)
-class ToolCall:
-    """A model's wish to use a tool. Untrusted: asking for something permits nothing.
-
-    Nothing sends tools yet, so adapters must treat a tool call as an error.
-    """
-
-    id: str
-    name: str = field(repr=False)
-    arguments: str = field(repr=False)  # JSON text, unchecked
+        if self.tool_calls and self.role != Role.ASSISTANT:
+            raise ValueError("only assistant messages ask for tools")
+        if (self.tool_call_id is not None) != (self.role == Role.TOOL):
+            raise ValueError("a tool message, and only a tool message, answers a tool call")
 
 
 @dataclass(frozen=True)
@@ -58,11 +72,17 @@ Stream = Generator[TextPiece | Completion, None, None]
 
 class Provider(Protocol):
     def complete(
-        self, messages: Sequence[Message], *, timeout_seconds: float, max_output_tokens: int
+        self,
+        messages: Sequence[Message],
+        *,
+        timeout_seconds: float,
+        max_output_tokens: int,
+        tools: Sequence[ToolDefinition] = (),
     ) -> Completion:
         """Answer within the timeout and the token limit, or raise a ProviderError.
 
-        Must not retry by itself, and must not log messages or text.
+        Must not retry by itself, and must not log messages or text. The model may ask for the
+        ``tools`` offered only, and a Completion with tool calls is a request, never permission.
         """
         ...
 
@@ -73,6 +93,7 @@ class Provider(Protocol):
         timeout_seconds: float,
         max_output_tokens: int,
         cancel: threading.Event | None = None,
+        tools: Sequence[ToolDefinition] = (),
     ) -> Stream:
         """Like ``complete``, in pieces. The last item is a Completion with the whole text.
 

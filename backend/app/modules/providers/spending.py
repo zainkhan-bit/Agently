@@ -5,6 +5,7 @@ when the call was never sent, or refused before any work (``ProviderError.unchar
 outcome keeps it, because the provider may have charged for it.
 """
 
+import json
 import logging
 import threading
 import time
@@ -27,6 +28,7 @@ from app.modules.providers.contract import (
     ProviderTimeoutError,
     Stream,
     TextPiece,
+    ToolDefinition,
 )
 from app.modules.providers.models import ModelSpec
 from app.modules.providers.tables import ProviderSpend
@@ -39,9 +41,27 @@ WARN_PERCENT = 80
 _LOCK = 7_310_531  # any constant: one reservation at a time, across processes
 
 
-def worst_case(spec: ModelSpec, messages: Sequence[Message], max_output_tokens: int) -> int:
-    """Nano-dollars. A token is at least one byte, and the output limit includes thinking."""
+def worst_case(
+    spec: ModelSpec,
+    messages: Sequence[Message],
+    max_output_tokens: int,
+    tools: Sequence[ToolDefinition] = (),
+) -> int:
+    """Nano-dollars. A token is at least one byte, and the output limit includes thinking.
+
+    Everything sent counts: the text, the tool calls asked for earlier and the tools offered.
+    """
     sent = sum(len(m.content.encode()) + TOKENS_PER_MESSAGE for m in messages)
+    sent += sum(
+        len(call.name.encode()) + len(call.arguments.encode()) + TOKENS_PER_MESSAGE
+        for m in messages
+        for call in m.tool_calls
+    )
+    sent += sum(
+        len(json.dumps([tool.name, tool.description, tool.parameters]).encode())
+        + TOKENS_PER_MESSAGE
+        for tool in tools
+    )
     if sent > spec.max_input_tokens or not 0 < max_output_tokens <= spec.max_output_tokens:
         raise ProviderError()
     return spec.cost(sent, max_output_tokens)
@@ -56,12 +76,17 @@ class MeteredProvider:
         self._new_session = new_session
 
     def complete(
-        self, messages: Sequence[Message], *, timeout_seconds: float, max_output_tokens: int
+        self,
+        messages: Sequence[Message],
+        *,
+        timeout_seconds: float,
+        max_output_tokens: int,
+        tools: Sequence[ToolDefinition] = (),
     ) -> Completion:
-        reservation, left = self._pay(messages, timeout_seconds, max_output_tokens)
+        reservation, left = self._pay(messages, timeout_seconds, max_output_tokens, tools)
         try:
             completion = self._inner.complete(
-                messages, timeout_seconds=left, max_output_tokens=max_output_tokens
+                messages, timeout_seconds=left, max_output_tokens=max_output_tokens, tools=tools
             )
         except ProviderError as error:
             if error.uncharged:
@@ -77,10 +102,15 @@ class MeteredProvider:
         timeout_seconds: float,
         max_output_tokens: int,
         cancel: threading.Event | None = None,
+        tools: Sequence[ToolDefinition] = (),
     ) -> Stream:
-        reservation, left = self._pay(messages, timeout_seconds, max_output_tokens)
+        reservation, left = self._pay(messages, timeout_seconds, max_output_tokens, tools)
         inner = self._inner.stream(
-            messages, timeout_seconds=left, max_output_tokens=max_output_tokens, cancel=cancel
+            messages,
+            timeout_seconds=left,
+            max_output_tokens=max_output_tokens,
+            cancel=cancel,
+            tools=tools,
         )
         try:
             while True:
@@ -100,10 +130,14 @@ class MeteredProvider:
             inner.close()
 
     def _pay(
-        self, messages: Sequence[Message], timeout_seconds: float, max_output_tokens: int
+        self,
+        messages: Sequence[Message],
+        timeout_seconds: float,
+        max_output_tokens: int,
+        tools: Sequence[ToolDefinition],
     ) -> tuple[uuid.UUID, float]:
         started = time.monotonic()
-        cost = worst_case(self._spec, messages, max_output_tokens)
+        cost = worst_case(self._spec, messages, max_output_tokens, tools)
         reservation = None
         try:
             with self._new_session() as session:

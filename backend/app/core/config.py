@@ -79,6 +79,15 @@ class Settings(BaseSettings):
     memory_notes_per_agent: int = Field(default=30, gt=0, le=200)
     memory_note_max_chars: int = Field(default=300, gt=0, le=2_000)
 
+    # Tools the model asks for: per answer, and per conversation over the last hour. A tool gets
+    # what is left of the answer's deadline minus this reserve, kept for the final answer.
+    tool_calls_per_turn: int = Field(default=3, ge=0, le=10)
+    tool_calls_per_conversation_per_hour: int = Field(default=20, ge=0, le=1_000)
+    runtime_tool_answer_reserve_seconds: int = Field(default=8, ge=1, le=24)
+    # Keys the fingerprints of tool arguments, which are never stored themselves. Required in
+    # production; elsewhere a random key per process is used.
+    tool_fingerprint_key: SecretStr | None = None
+
     # Agent and workspace writes: the wait for each lock, and idleness while holding locks.
     write_lock_timeout_seconds: int = Field(default=5, gt=0, le=3600)
     write_idle_timeout_seconds: int = Field(default=30, gt=0, le=3600)
@@ -110,6 +119,7 @@ class Settings(BaseSettings):
         "malformed",
         "slow",
         "extra_field",
+        "tool_loop",
     ] = "ok"
     # Next.js gives up on a proxied request after 30 seconds.
     provider_timeout_seconds: int = Field(default=20, gt=0, le=25)
@@ -130,6 +140,7 @@ class Settings(BaseSettings):
         "session_cookie_secure",
         "model_provider",
         "gemini_api_key",
+        "tool_fingerprint_key",
         mode="before",
     )
     @classmethod
@@ -165,6 +176,9 @@ class Settings(BaseSettings):
             raise RuntimeError("TRUSTED_PROXY_HOPS must be set explicitly in production")
         if self.model_provider == "mock":
             raise RuntimeError("MODEL_PROVIDER must not be mock in production")
+        key = self.tool_fingerprint_key
+        if key is None or len(key.get_secret_value()) < 32:
+            raise RuntimeError("TOOL_FINGERPRINT_KEY must be set (32+ characters) in production")
 
     @property
     def is_production(self) -> bool:

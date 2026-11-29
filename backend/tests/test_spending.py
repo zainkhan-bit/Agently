@@ -22,6 +22,8 @@ from app.modules.providers.contract import (
     ProviderTimeoutError,
     Role,
     TextPiece,
+    ToolCall,
+    ToolDefinition,
 )
 from app.modules.providers.models import GEMINI_MODELS
 from app.modules.providers.spending import NANO, MeteredProvider, worst_case
@@ -40,14 +42,16 @@ class Fake:
         self.closed = 0
         self.streams: list = []  # kept, so that only close() closes them
 
-    def complete(self, messages, *, timeout_seconds, max_output_tokens):
+    def complete(self, messages, *, timeout_seconds, max_output_tokens, tools=()):
         self.calls.append(timeout_seconds)
+        self.tools = tools
         if isinstance(self.result, BaseException):
             raise self.result
         return self.result
 
-    def stream(self, messages, *, timeout_seconds, max_output_tokens, cancel=None):
+    def stream(self, messages, *, timeout_seconds, max_output_tokens, cancel=None, tools=()):
         self.cancel = cancel
+        self.tools = tools
         self.streams.append(self._stream(timeout_seconds))
         return self.streams[-1]
 
@@ -55,7 +59,9 @@ class Fake:
         self.calls.append(timeout_seconds)
         try:
             yield TextPiece("ans")
-            yield self.complete([], timeout_seconds=timeout_seconds, max_output_tokens=1)
+            yield self.complete(
+                [], timeout_seconds=timeout_seconds, max_output_tokens=1, tools=self.tools
+            )
         finally:
             self.closed += 1
 
@@ -107,6 +113,20 @@ def test_the_worst_case_covers_input_output_and_thinking() -> None:
     assert emoji == (4 + 100) * 300 + 2_500  # bytes, not characters
 
 
+TOOL = ToolDefinition("echo", "Repeats text.", {"type": "object"})
+
+
+def test_the_worst_case_counts_tool_calls_results_and_tools_offered() -> None:
+    plain = worst_case(LITE, MESSAGES, TOKENS)
+    call = ToolCall("1", "echo", '{"text": "' + "x" * 1_000 + '"}')
+    asked = [*MESSAGES, Message(Role.ASSISTANT, "", tool_calls=(call,))]
+    answered = [*asked, Message(Role.TOOL, "y" * 500, tool_call_id="1")]
+    assert worst_case(LITE, asked, TOKENS) >= plain + (100 + 1_000 + 100) * 300
+    assert worst_case(LITE, answered, TOKENS) >= worst_case(LITE, asked, TOKENS) + 500 * 300
+    offered = worst_case(LITE, MESSAGES, TOKENS, (TOOL,))
+    assert offered >= plain + (len('["echo", "Repeats text.", {"type": "object"}]') + 100) * 300
+
+
 @pytest.mark.parametrize("tokens", [0, LITE.max_output_tokens + 1])
 def test_unsupported_sizes_are_refused(tokens) -> None:
     with pytest.raises(ProviderError):
@@ -142,6 +162,21 @@ def test_a_successful_call_is_corrected_to_its_real_cost(metered, sessions, fake
         row = session.scalars(select(ProviderSpend)).one()
     assert (row.cost_nano_usd, row.input_tokens, row.output_tokens) == (REAL, 10, 20)
     assert row.model == LITE.name
+
+
+@db
+@pytest.mark.parametrize("streamed", [False, True])
+def test_tools_are_paid_for_before_the_call_and_passed_on(metered, sessions, fake, streamed):
+    seen = []
+    inner = fake.complete
+    fake.complete = lambda *a, **k: (seen.append(costs(sessions)), inner(*a, **k))[1]
+    limits = {"timeout_seconds": 20, "max_output_tokens": TOKENS, "tools": (TOOL,)}
+    if streamed:
+        list(metered.stream(MESSAGES, **limits))
+    else:
+        metered.complete(MESSAGES, **limits)
+    assert seen == [[worst_case(LITE, MESSAGES, TOKENS, (TOOL,))]]
+    assert fake.tools == (TOOL,)
 
 
 @db

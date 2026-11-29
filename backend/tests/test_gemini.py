@@ -20,6 +20,8 @@ from app.modules.providers.contract import (
     ProviderTimeoutError,
     Role,
     TextPiece,
+    ToolCall,
+    ToolDefinition,
 )
 from app.modules.providers.gemini import GeminiProvider
 from app.modules.providers.models import GEMINI_MODELS
@@ -497,6 +499,28 @@ def test_nothing_is_sent_before_the_first_piece_is_asked_for() -> None:
     time.sleep(0.05)
     assert server.requests == []
     stream.close()
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"tools": (ToolDefinition("echo", "Repeats.", {"type": "object"}),)},
+        {
+            "messages": [
+                *MESSAGES,
+                Message(Role.ASSISTANT, "", tool_calls=(ToolCall("1", "echo", "{}"),)),
+                Message(Role.TOOL, "r", tool_call_id="1"),
+            ]
+        },
+    ],
+)
+def test_tools_are_refused_before_anything_is_sent(extra) -> None:
+    server = Server()
+    arguments = {"messages": MESSAGES, "timeout_seconds": 5, "max_output_tokens": 5} | extra
+    with pytest.raises(ProviderError) as refused:
+        next(provider(server).stream(**arguments))
+    assert refused.value.uncharged
+    assert server.requests == []
 
 
 def test_the_environment_cannot_redirect_the_key(monkeypatch) -> None:

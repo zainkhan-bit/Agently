@@ -28,6 +28,7 @@ from app.modules.providers.contract import (
     Role,
     Stream,
     TextPiece,
+    ToolDefinition,
 )
 from app.modules.providers.models import ModelSpec
 
@@ -65,10 +66,18 @@ class GeminiProvider:
         return f"GeminiProvider({self._spec.name})"
 
     def complete(
-        self, messages: Sequence[Message], *, timeout_seconds: float, max_output_tokens: int
+        self,
+        messages: Sequence[Message],
+        *,
+        timeout_seconds: float,
+        max_output_tokens: int,
+        tools: Sequence[ToolDefinition] = (),
     ) -> Completion:
         stream = self.stream(
-            messages, timeout_seconds=timeout_seconds, max_output_tokens=max_output_tokens
+            messages,
+            timeout_seconds=timeout_seconds,
+            max_output_tokens=max_output_tokens,
+            tools=tools,
         )
         try:
             for item in stream:
@@ -85,7 +94,11 @@ class GeminiProvider:
         timeout_seconds: float,
         max_output_tokens: int,
         cancel: threading.Event | None = None,
+        tools: Sequence[ToolDefinition] = (),
     ) -> Stream:
+        # Tool calls are not translated for Gemini yet: refused before anything is sent.
+        if tools or any(m.role == Role.TOOL or m.tool_calls for m in messages):
+            raise ProviderError(uncharged=True)
         deadline = time.monotonic() + timeout_seconds
         url, body = self.request(messages, max_output_tokens)
         if not self._spec.streaming or timeout_seconds <= 0:

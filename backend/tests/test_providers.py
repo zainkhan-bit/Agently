@@ -22,6 +22,7 @@ from app.modules.providers.contract import (
     Role,
     TextPiece,
     ToolCall,
+    ToolDefinition,
 )
 from app.modules.providers.gemini import GeminiProvider
 from app.modules.providers.mock import MockProvider
@@ -40,19 +41,102 @@ def test_the_contract_is_what_chat_needs_too() -> None:
     """Slice 3.1 adds an adapter behind this call without changing it."""
     for implementation in (Provider, MockProvider):
         parameters = inspect.signature(implementation.complete).parameters
-        assert list(parameters) == ["self", "messages", "timeout_seconds", "max_output_tokens"]
+        assert list(parameters) == [
+            "self",
+            "messages",
+            "timeout_seconds",
+            "max_output_tokens",
+            "tools",
+        ]
         for name in ("timeout_seconds", "max_output_tokens"):
             assert parameters[name].default is inspect.Parameter.empty
             assert parameters[name].kind is inspect.Parameter.KEYWORD_ONLY
+        assert parameters["tools"].default == ()
 
 
 def test_messages_have_the_roles_chat_needs_and_no_others() -> None:
-    assert [role.value for role in Role] == ["system", "user", "assistant"]
+    assert [role.value for role in Role] == ["system", "user", "assistant", "tool"]
     chat = [*MESSAGES, Message(Role.ASSISTANT, "Hi"), Message(Role.USER, "Bye")]
     completion = MockProvider().complete(chat, timeout_seconds=5, max_output_tokens=500)
     assert completion.input_tokens == 4  # "RulesHelloHiBye"
-    with pytest.raises(ValueError, match="tool"):
-        Message("tool", "x")
+    with pytest.raises(ValueError, match="function"):
+        Message("function", "x")
+
+
+def test_only_assistants_ask_for_tools_and_only_tool_messages_answer_them() -> None:
+    call = ToolCall("1", "echo", "{}")
+    Message(Role.ASSISTANT, "", tool_calls=(call,))
+    Message(Role.TOOL, "result", tool_call_id="1")
+    for role in (Role.USER, Role.SYSTEM, Role.TOOL):
+        with pytest.raises(ValueError, match="assistant"):
+            Message(role, "x", tool_calls=(call,), tool_call_id="1" if role == Role.TOOL else None)
+    with pytest.raises(ValueError, match="tool message"):
+        Message(Role.TOOL, "result")
+    with pytest.raises(ValueError, match="tool message"):
+        Message(Role.USER, "x", tool_call_id="1")
+
+
+ECHO = ToolDefinition("echo", "Repeats text.", {"type": "object"})
+LIMITS = {"timeout_seconds": 5, "max_output_tokens": 500}
+
+
+def chat(text: str) -> list[Message]:
+    return [
+        Message(Role.SYSTEM, "Rules"),
+        Message(Role.USER, f"<user_message>\n{text}\n</user_message>"),
+    ]
+
+
+def test_the_mock_asks_for_the_tools_typed_one_line_per_round() -> None:
+    typed = 'Hi\n[[tool:echo {"text": "a"}]] [[tool:echo {"text": "b"}]]\n[[tool:other {}]]'
+    messages = chat(typed)
+    first = MockProvider().complete(messages, **LIMITS, tools=(ECHO,))
+    assert [(c.id, c.name, c.arguments) for c in first.tool_calls] == [
+        ("call_1", "echo", '{"text": "a"}'),
+        ("call_2", "echo", '{"text": "b"}'),
+    ]
+    assert first.text == "Using a tool.\n"
+    messages += [
+        Message(Role.ASSISTANT, first.text, tool_calls=first.tool_calls),
+        Message(Role.TOOL, "<r1>", tool_call_id="call_1"),
+        Message(Role.TOOL, "<r2>", tool_call_id="call_2"),
+    ]
+    second = MockProvider().complete(messages, **LIMITS, tools=(ECHO,))
+    assert [(c.id, c.name) for c in second.tool_calls] == [("call_3", "other")]
+    messages += [
+        Message(Role.ASSISTANT, "", tool_calls=second.tool_calls),
+        Message(Role.TOOL, "<r3>", tool_call_id="call_3"),
+    ]
+    last = MockProvider().complete(messages, **LIMITS, tools=(ECHO,))
+    assert last.tool_calls == ()
+    assert last.text.endswith("Tool results:\n<r1>\n<r2>\n<r3>")
+
+
+def test_the_mock_asks_for_nothing_without_tools_offered() -> None:
+    answer = MockProvider().complete(chat("[[tool:echo {}]]"), **LIMITS)
+    assert answer.tool_calls == ()
+    assert answer.text.startswith("Sample answer")
+
+
+def test_the_tool_loop_scenario_asks_on_every_call_while_tools_are_offered() -> None:
+    messages = chat('[[tool:echo {"text": "a"}]]')
+    for number in range(1, 5):
+        completion = MockProvider("tool_loop").complete(messages, **LIMITS, tools=(ECHO,))
+        assert [(c.name, c.arguments) for c in completion.tool_calls] == [("echo", '{"text": "a"}')]
+        assert completion.tool_calls[0].id == f"call_{number}"
+        messages += [
+            Message(Role.ASSISTANT, "", tool_calls=completion.tool_calls),
+            Message(Role.TOOL, "r", tool_call_id=completion.tool_calls[0].id),
+        ]
+    assert MockProvider("tool_loop").complete(messages, **LIMITS).tool_calls == ()
+    untyped = MockProvider("tool_loop").complete(chat("Hi"), **LIMITS, tools=(ECHO,))
+    assert [(c.name, c.arguments) for c in untyped.tool_calls] == [("echo", "{}")]
+
+
+def test_the_mock_streams_the_tool_calls_it_completes() -> None:
+    *pieces, last = MockProvider().stream(chat("[[tool:echo {}]]"), **LIMITS, tools=(ECHO,))
+    assert "".join(piece.text for piece in pieces) == "Using a tool.\n"
+    assert [call.name for call in last.tool_calls] == ["echo"]
 
 
 def test_the_mock_is_deterministic_and_counts_tokens() -> None:
@@ -121,6 +205,7 @@ def test_production_refuses_the_mock(env) -> None:
         TRUSTED_PROXY_HOPS="1",
         SESSION_COOKIE_SECURE="true",
         MODEL_PROVIDER="mock",
+        TOOL_FINGERPRINT_KEY="k" * 32,
     )
     with pytest.raises(RuntimeError, match="MODEL_PROVIDER"):
         create_app()
@@ -150,8 +235,12 @@ def test_bad_settings_stop_startup(values) -> None:
 def test_every_provider_streams_with_the_same_parameters() -> None:
     for implementation in (Provider, MockProvider, GeminiProvider, MeteredProvider):
         same = ["self", "messages", "timeout_seconds", "max_output_tokens"]
-        assert list(inspect.signature(implementation.complete).parameters) == same
-        assert list(inspect.signature(implementation.stream).parameters) == [*same, "cancel"]
+        assert list(inspect.signature(implementation.complete).parameters) == [*same, "tools"]
+        assert list(inspect.signature(implementation.stream).parameters) == [
+            *same,
+            "cancel",
+            "tools",
+        ]
 
 
 def test_the_mock_streams_what_it_completes() -> None:
@@ -244,6 +333,7 @@ def test_production_refuses_the_free_tier(gemini_env) -> None:
         "ENVIRONMENT": "production",
         "TRUSTED_PROXY_HOPS": "1",
         "SESSION_COOKIE_SECURE": "true",
+        "TOOL_FINGERPRINT_KEY": "k" * 32,
     }
     gemini_env(**production)
     with pytest.raises(RuntimeError, match="GEMINI_TIER"):
