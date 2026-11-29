@@ -39,6 +39,8 @@
       "backend/tests/test_runtime_knowledge.py",
       "backend/tests/test_runtime_memory.py",
       "backend/tests/test_runtime_prompt.py",
+      "backend/tests/test_runtime_tools.py",
+      "backend/tests/test_runtime_tools_limits.py",
       "backend/tests/test_schema_constraints.py",
       "backend/tests/test_seed_dev.py",
       "backend/tests/test_skip_summary.py",

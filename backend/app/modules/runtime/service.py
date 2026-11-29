@@ -45,7 +45,9 @@ from app.modules.providers.contract import (
     ProviderError,
     ProviderNotConfiguredError,
     ProviderTimeoutError,
+    Role,
     TextPiece,
+    ToolCall,
 )
 from app.modules.providers.selection import current_disclosure, current_model
 from app.modules.runtime.citations import MarkerFilter, check
@@ -57,7 +59,12 @@ from app.modules.runtime.models import (
     TIMED_OUT,
     Execution,
 )
-from app.modules.runtime.prompt import Knowledge, build_prompt
+from app.modules.runtime.prompt import Knowledge, build_prompt, tool_result
+from app.modules.tools import models as records
+from app.modules.tools import validation
+from app.modules.tools.models import ToolCallRecord
+from app.modules.tools.registry import LOW, ToolContext, ToolSpec, get_registry
+from app.modules.tools.runner import run_tool
 from app.modules.workspaces.service import WorkspaceContext
 
 logger = logging.getLogger(__name__)
@@ -73,6 +80,14 @@ CALL_END_GRACE_SECONDS = 5.0
 # A call holds one of the server's 40 worker threads, which every request needs. Its slot is
 # given back only once the model call itself has ended.
 _slots = threading.BoundedSemaphore(8)
+# More tool calls than this in one reply is not a model asking for tools: it is broken output.
+MAX_CALLS_PER_REPLY = 10
+# Why a tool call gave no result, by the status its record gets.
+_STATUS_OF_CODE = {
+    validation.TIMEOUT: records.TIMED_OUT,
+    validation.FAILED: records.FAILED,
+    validation.OUTPUT_TOO_LARGE: records.FAILED,
+}
 
 
 class AnswerInProgressError(ConflictError):
@@ -130,6 +145,11 @@ class Run:
     # and then the answer is stored exactly as the model wrote it.
     excerpts: list[Excerpt] | None = field(default=None, repr=False)
     provider: Provider | None = None
+    # What the version enabled (checked again on every call), what is offered to the model, and
+    # how many calls this answer may still make.
+    enabled: tuple[str, ...] = ()
+    tools: tuple[ToolSpec, ...] = ()
+    calls_left: int = 0
     _started: float = field(default_factory=time.monotonic)
     _settled: bool = False
     _ending: tuple[str, str] = (CANCELLED, "cancelled")  # unless something else is recorded
@@ -142,57 +162,209 @@ class Run:
         if self.answer is not None:
             yield self.answer.content
             return
-        maximum = get_settings().assistant_message_max_characters
+        settings = get_settings()
+        maximum = settings.assistant_message_max_characters
         length = 0
         markers = MarkerFilter() if self.excerpts is not None else None
         shown: list[str] = []
+        said: list[str] = []  # the model's text of every round, as stored without excerpts
+        tokens: tuple[int, int] | None = None
+        messages = list(self.prompt)
+        offered = self.tools
+        deadline = self._started + settings.provider_timeout_seconds
         completion: Completion | None = None
         failure: AppError | None = None
-        call = self._call = _Call(self.provider, self.prompt)
-        call.start()
-        checked = time.monotonic()
         try:
-            while completion is None and failure is None:
-                # Waits at most until the next stop check, also while the model sends nothing.
-                item = call.next(STOP_CHECK_SECONDS - (time.monotonic() - checked))
-                if time.monotonic() - checked >= STOP_CHECK_SECONDS:
-                    checked = time.monotonic()
-                    failure = self._interrupted()
-                    if failure is not None:
-                        break
-                if item is None:
-                    continue
-                if isinstance(item, TextPiece):
-                    length += len(item.text)
-                    if length > maximum:
-                        failure = AnswerInvalidError()
-                    elif markers is None:
-                        yield item.text
+            while True:  # one model call per round; tool calls make another round
+                # The whole answer shares one deadline once tools are involved.
+                seconds = deadline - time.monotonic() if self.tools else None
+                if seconds is not None and seconds <= 0:
+                    failure = ProviderTimeoutError()
+                    break
+                call = self._call = _Call(self.provider, messages, offered, seconds)
+                call.start()
+                checked = time.monotonic()
+                completion = None
+                while completion is None and failure is None:
+                    # Waits at most until the next stop check, also while the model sends nothing.
+                    item = call.next(STOP_CHECK_SECONDS - (time.monotonic() - checked))
+                    if time.monotonic() - checked >= STOP_CHECK_SECONDS:
+                        checked = time.monotonic()
+                        failure = self._interrupted()
+                        if failure is not None:
+                            break
+                    if item is None:
+                        continue
+                    if isinstance(item, TextPiece):
+                        length += len(item.text)
+                        if length > maximum:
+                            failure = AnswerInvalidError()
+                        elif markers is None:
+                            yield item.text
+                        else:
+                            text = markers.feed(item.text)
+                            shown.append(text)
+                            if text:
+                                yield text
+                    elif isinstance(item, Completion):
+                        completion = item
                     else:
-                        text = markers.feed(item.text)
-                        shown.append(text)
-                        if text:
-                            yield text
-                elif isinstance(item, Completion):
-                    completion = item
-                else:
-                    failure = item
+                        failure = item
+                if not self._end_round():
+                    failure = failure or ProviderError()
+                if failure is not None:
+                    break
+                said.append(completion.text)
+                previous = tokens or (0, 0)
+                tokens = (
+                    previous[0] + completion.input_tokens,
+                    previous[1] + completion.output_tokens,
+                )
+                if not completion.tool_calls:
+                    break
+                # Only offered tools get here: _next refuses tool calls otherwise.
+                messages.append(
+                    Message(Role.ASSISTANT, completion.text, tool_calls=completion.tool_calls)
+                )
+                try:
+                    results, more = self._use_tools(completion.tool_calls, deadline)
+                except AppError as error:  # stopped, or given up
+                    failure = error
+                    break
+                messages += results
+                if not more:
+                    offered = ()  # the last round: the model must answer in text
         finally:
             self._end_call()  # before anything is settled: until then, the call is running
+            self._free_slot()
         if isinstance(failure, AnswerDiscardedError):
             self._settled = True  # given up already: there is nothing left to record
             raise failure
         if failure is not None:
-            self._settle(_status_of(failure), failure.code)
+            self._settle(_status_of(failure), failure.code, *(tokens or ()))
             raise failure
+        whole = Completion("".join(said), *tokens)
         if markers is None:
-            self._store(completion, completion.text)
+            self._store(whole, whole.text)
             return
         rest = markers.finish()
         if rest:
             shown.append(rest)
             yield rest
-        self._store(completion, "".join(shown), markers.cited)
+        self._store(whole, "".join(shown), markers.cited)
+
+    def _use_tools(
+        self, calls: tuple[ToolCall, ...], deadline: float
+    ) -> tuple[list[Message], bool]:
+        """Run or refuse each call, in order, and record it. Every call gets a result. Returns
+        the results, and whether tools may be offered again: not after a call that gave none,
+        nor once no call or no time is left. Raises when the person stopped or the run is gone.
+        """
+        reserve = get_settings().runtime_tool_answer_reserve_seconds
+        tools = get_registry()
+        results: list[Message] = []
+        ended = False
+        for call in calls:
+            started = time.monotonic()
+            arguments = call.arguments if isinstance(call.arguments, str) else ""
+            payload = arguments
+            name = call.name if isinstance(call.name, str) and call.name in tools else None
+            outcome_code: str | None
+            output: str | None = None
+            if self.calls_left <= 0:
+                outcome_code = validation.LIMIT_REACHED
+            elif ended:
+                outcome_code = validation.SKIPPED
+            else:
+                failure = self._interrupted()
+                if failure is not None:
+                    raise failure
+                checked = validation.check_call(call, self.enabled, tools)
+                if isinstance(checked, validation.Refused):
+                    outcome_code = checked.code
+                else:
+                    payload = validation.canonical(checked.arguments)
+                    seconds = min(
+                        checked.tool.timeout_seconds, deadline - time.monotonic() - reserve
+                    )
+                    if seconds <= 0:
+                        outcome_code = validation.LIMIT_REACHED
+                    else:
+                        self.calls_left -= 1
+                        output, outcome_code = self._run(
+                            checked.tool, checked.arguments, seconds, deadline, started, payload
+                        )
+            self._record(name, outcome_code, started, arguments, payload)
+            results.append(tool_result(str(call.id), name, output, outcome_code))
+            ended = ended or outcome_code is not None
+        more = not ended and self.calls_left > 0 and deadline - time.monotonic() > reserve
+        return results, more
+
+    def _run(
+        self,
+        tool: ToolSpec,
+        arguments,
+        seconds: float,
+        deadline: float,
+        started: float,
+        payload: str,
+    ) -> tuple[str | None, str | None]:
+        context = ToolContext(
+            workspace_id=self.context.workspace.id,
+            user_id=self.context.user_id,
+            agent_id=self.agent_id,
+            agent_version=self.version,
+            conversation_id=self.conversation_id,
+            cancel=threading.Event(),
+            deadline=min(deadline, time.monotonic() + seconds),
+        )
+        try:
+            outcome = run_tool(
+                tool, arguments, context, seconds, STOP_CHECK_SECONDS, self._interrupted
+            )
+        except AnswerStoppedError:
+            self._record(tool.name, "stopped", started, None, payload, records.CANCELLED)
+            raise
+        return outcome.output, outcome.code
+
+    def _record(
+        self,
+        name: str | None,
+        code: str | None,
+        started: float,
+        arguments: str | None,
+        payload: str,
+        status: str | None = None,
+    ) -> None:
+        """Metadata only: the size of what the model sent and a keyed fingerprint, not the text."""
+        if status is None:
+            status = (
+                records.SUCCEEDED if code is None else _STATUS_OF_CODE.get(code, records.REFUSED)
+            )
+        logger.info("tool call %s (%s, %s)", status, name or "unknown", code or "ok")
+        try:
+            limit_write_time(self.db)
+            self.db.add(
+                ToolCallRecord(
+                    execution_id=self.execution_id,
+                    conversation_id=self.conversation_id,
+                    workspace_id=self.context.workspace.id,
+                    user_id=self.context.user_id,
+                    agent_id=self.agent_id,
+                    agent_version=self.version,
+                    tool_name=name,
+                    status=status,
+                    error_code=code,
+                    duration_ms=int((time.monotonic() - started) * 1000),
+                    argument_bytes=len((arguments or payload).encode(errors="replace")),
+                    argument_fingerprint=validation.fingerprint(name or "", payload),
+                    created_at=clock.now(),
+                )
+            )
+            self.db.commit()
+        except Exception as error:  # noqa: BLE001 - the answer goes on; the run is checked again
+            self.db.rollback()
+            logger.warning("tool call not recorded (%s)", type(error).__name__)
 
     def _interrupted(self) -> AppError | None:
         """Whether someone stopped this run, or gave it up. Gives the connection back at once."""
@@ -225,6 +397,18 @@ class Run:
         else:
             self._holds_slot = False
             logger.warning("model call outlived its run")
+
+    def _end_round(self) -> bool:
+        """End one model call but keep the slot for the next round. False when the call will
+        not end: it then keeps the slot itself, and this answer cannot go on."""
+        call, self._call = self._call, None
+        if call is None:
+            return True
+        if call.end(get_settings().provider_timeout_seconds + CALL_END_GRACE_SECONDS):
+            return True
+        self._holds_slot = False
+        logger.warning("model call outlived its run")
+        return False
 
     def _free_slot(self) -> None:
         if self._holds_slot:
@@ -338,9 +522,17 @@ class _Call:
     Hands over items, errors included, and ends with the first that is not a piece.
     """
 
-    def __init__(self, provider: Provider | None, prompt: list[Message]) -> None:
+    def __init__(
+        self,
+        provider: Provider | None,
+        prompt: list[Message],
+        tools: tuple[ToolSpec, ...] = (),
+        seconds: float | None = None,  # the provider's timeout when None
+    ) -> None:
         self._provider = provider
-        self._prompt = prompt
+        self._prompt = list(prompt)
+        self._tools = tools
+        self._seconds = seconds
         self._cancel = threading.Event()
         self._items: queue.SimpleQueue = queue.SimpleQueue()
         self._ended = threading.Event()
@@ -370,9 +562,9 @@ class _Call:
     def _run(self) -> None:
         stream = None
         try:
-            stream = _start(self._provider, self._prompt, self._cancel)
+            stream = _start(self._provider, self._prompt, self._cancel, self._tools, self._seconds)
             while not self._cancel.is_set():
-                item = _next(stream)
+                item = _next(stream, bool(self._tools))
                 self._items.put(item)
                 if not isinstance(item, TextPiece):
                     break
@@ -498,6 +690,7 @@ def _accept(
     ).one()
     end = question.sequence if question is not None else conversation.message_count + 1
     knowledge = _knowledge(db, context, agent.id, version, content)
+    tools, calls_left = _tools_on_offer(db, conversation_id, version)
     prompt = build_prompt(
         version,
         _history(db, conversation, end, settings.runtime_history_messages),
@@ -507,6 +700,8 @@ def _accept(
         # Read with the agent locked, as memory writes are: a note deleted or switched off
         # before this message was accepted is not sent.
         notes=memory.notes_for_prompt(db, context, agent.id),
+        tools=tools,
+        tool_calls=calls_left,
     )
     if question is None:
         question = store_message(
@@ -543,7 +738,34 @@ def _accept(
         prompt=prompt.messages,
         excerpts=prompt.excerpts if knowledge is not None else None,
         provider=provider,
+        enabled=tuple(version.tools),
+        tools=tools,
+        calls_left=calls_left,
     )
+
+
+def _tools_on_offer(
+    db: Session, conversation_id: uuid.UUID, version: AgentVersion
+) -> tuple[tuple[ToolSpec, ...], int]:
+    """The enabled tools that still exist and need no approval, and how many calls this answer
+    may make: the per-answer cap, or what the conversation has left of its hourly cap."""
+    registry = get_registry()
+    tools = tuple(
+        registry[name] for name in version.tools if name in registry and registry[name].risk == LOW
+    )
+    if not tools:
+        return (), 0
+    settings = get_settings()
+    used = db.scalar(
+        select(func.count())
+        .select_from(ToolCallRecord)
+        .where(
+            ToolCallRecord.conversation_id == conversation_id,
+            ToolCallRecord.created_at > clock.now() - timedelta(hours=1),
+        )
+    )
+    left = min(settings.tool_calls_per_turn, settings.tool_calls_per_conversation_per_hour - used)
+    return (tools, left) if left > 0 else ((), 0)
 
 
 def _knowledge(
@@ -668,20 +890,28 @@ def _known(error: Exception) -> ProviderError:
     return type(error)() if type(error) in KNOWN_ERRORS else ProviderError()
 
 
-def _start(provider: Provider | None, prompt: list[Message], cancel: threading.Event):
+def _start(
+    provider: Provider | None,
+    prompt: list[Message],
+    cancel: threading.Event,
+    tools: tuple[ToolSpec, ...] = (),
+    seconds: float | None = None,
+):
     settings = get_settings()
+    extra = {"tools": tuple(tool.definition() for tool in tools)} if tools else {}
     try:
         return provider.stream(
             prompt,
-            timeout_seconds=settings.provider_timeout_seconds,
+            timeout_seconds=settings.provider_timeout_seconds if seconds is None else seconds,
             max_output_tokens=settings.runtime_max_output_tokens,
             cancel=cancel,
+            **extra,
         )
     except Exception:  # noqa: BLE001
         return None
 
 
-def _next(stream) -> TextPiece | Completion | ProviderError:
+def _next(stream, tools_offered: bool = False) -> TextPiece | Completion | ProviderError:
     try:
         item = next(stream)
     except StopIteration:
@@ -690,11 +920,22 @@ def _next(stream) -> TextPiece | Completion | ProviderError:
         return _known(error)
     if isinstance(item, TextPiece) and isinstance(item.text, str):
         return item
-    if isinstance(item, Completion) and isinstance(item.text, str) and not item.tool_calls:
+    if isinstance(item, Completion) and isinstance(item.text, str):
         counts = (item.input_tokens, item.output_tokens)
-        if all(type(count) is int and 0 <= count < 10**9 for count in counts):
+        calls_ok = not item.tool_calls or (tools_offered and _well_formed(item.tool_calls))
+        if calls_ok and all(type(count) is int and 0 <= count < 10**9 for count in counts):
             return item
     return ProviderError()
+
+
+def _well_formed(calls) -> bool:
+    """Tool calls the runtime can answer: whether they may run is decided later."""
+    return (
+        isinstance(calls, tuple)
+        and len(calls) <= MAX_CALLS_PER_REPLY
+        and all(isinstance(call, ToolCall) and isinstance(call.id, str) for call in calls)
+        and len({call.id for call in calls}) == len(calls)
+    )
 
 
 def _close(stream) -> None:
