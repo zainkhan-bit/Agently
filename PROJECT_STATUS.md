@@ -170,6 +170,32 @@ Real check: `backend/scripts/knowledge_check.py` against a temporary server with
 - No browser check of the Knowledge page and of sources in chat yet (component tests only).
 - Everything under "Must fix before any deployment".
 
+## Phase 5 exit gate
+
+Checked 2026-11-29, after Slice 5.4. **The gate passes locally.** It used real Gemini checks within each slice's pre-approved maximum: memory 2 calls, tools 3, approvals 2. There is no CI yet, so nothing re-runs these automatically (Slice 6.4 adds it).
+
+| Gate (`AGENT_BUILD_GUIDE.md`, `docs/ROADMAP.md`) | Result | Proof |
+|---|---|---|
+| Persistent memory is user-controllable | PASS, real and mock | `backend/tests/test_memory_api.py`, `test_memory_schema.py`, `test_memory_secrets.py`, `test_runtime_memory.py`; `frontend/src/features/memory/memory.test.tsx`; `docs/manual-checks/memory-browser-check.js` (42); real (Slice 5.1, 2 calls): a note shaped the answer, and "remember that ..." pointed to "Remember this" without creating a note |
+| At least one limited tool works end-to-end through the central registry | PASS, real and mock | Registry and checks: `test_tools_registry.py`, `test_runtime_tools.py`, `test_runtime_tools_limits.py`; tools: `test_builtin_tools.py`; Gemini function calling: `test_gemini.py`; editor and chat: `agents.test.tsx`, `chat.test.tsx`, `docs/manual-checks/tools-browser-check.js` (24); real (Slice 5.3, 3 calls): "1234 multiplied by 5678 is 7,006,652" and Tokyo's date, both tools in one reply, and an agent without tools answering without them |
+| Sensitive operations require explicit approval | PASS, real and mock | `test_runtime_approvals.py` (pause, owner only, once, expiry, exact arguments by fingerprint, deny and expiry told to the model, no double run after a failed continuation, discard); `chat.test.tsx`; `docs/manual-checks/approvals-browser-check.js` (21); break one guard 12 of 12; real (Slice 5.4, 2 calls): two notes proposed in one reply, one approved and saved, one denied and not saved |
+| Unknown or disabled tools never run; arguments validated server-side (PRD TOOL-1) | PASS | `test_tools_registry.py`, `test_runtime_tools.py`; break one guard in Slices 5.2 (15 of 15) and 5.3 (14 of 14) |
+| The model writes memory only with approval (ADR-0008) | PASS | `test_runtime_approvals.py` (`save_memory_note`: saved only when approved, secrets and memory off refused before asking) |
+| Data isolation | PASS | `backend/tests/test_tenant_isolation.py`, six parts run one per process (tools part covers the registry list and every approval route, with `approval_id` behind its owner check) |
+
+**Proven on the mock only**
+
+- Tool timeouts, the hourly cap, the spending refusal of a follow-up call, stop during a tool, and a person leaving during a tool.
+- Approval expiry, a failed continuation that waits again, and discarding.
+- Gemini with Gemini's own function-call ids (the model used sent none).
+
+**Still open**
+
+- Real model behaviour: the approvals check's continued answer came in French although the message was in English.
+- A tool that ignores its cancel event leaves a thread behind with no cap (no such tool exists).
+- Duplicate-call control: not built.
+- Everything under "Must fix before any deployment", now including `TOOL_FINGERPRINT_KEY`.
+
 ## Slice log
 
 ### Slice 0.1 — Repository audit
