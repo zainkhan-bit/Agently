@@ -7,7 +7,7 @@ model may only ask for one; what runs is decided by ``validation.check_call`` ag
 Each tool's arguments are a Pydantic model that forbids unknown fields and converts nothing. The
 schema the model sees is generated from that same model, so the two cannot disagree.
 
-There are no tools yet: the first arrives in Slice 5.3. Tests install their own.
+The built-in tools are in builtin.py. Tests replace the whole registry with their own.
 """
 
 import re
@@ -60,9 +60,6 @@ class ToolSpec:
         return ToolDefinition(self.name, self.description, self.arguments.model_json_schema())
 
 
-_TOOLS: Mapping[str, ToolSpec] = MappingProxyType({})
-
-
 def get_registry() -> Mapping[str, ToolSpec]:
     return _TOOLS
 
@@ -84,3 +81,9 @@ def check_registry(tools: Mapping[str, ToolSpec]) -> None:
         for broken, needs in problems:
             if broken:
                 raise RuntimeError(f"tool {key!r} needs {needs}")
+
+
+# Last: the built-in tools use the types above.
+from app.modules.tools.builtin import TOOLS as _BUILT_IN  # noqa: E402
+
+_TOOLS: Mapping[str, ToolSpec] = MappingProxyType({tool.name: tool for tool in _BUILT_IN})

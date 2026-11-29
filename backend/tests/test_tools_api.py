@@ -106,6 +106,10 @@ def test_members_see_the_tools_they_can_enable(t) -> None:
     assert t.outsider.get(workspace).status_code == 404
 
 
-def test_without_test_tools_the_list_is_empty(s) -> None:
+def test_without_test_tools_the_built_in_tools_are_listed(s) -> None:
     response = s.member.get(f"/api/workspaces/{s.workspace}/tools")
-    assert response.json() == {"items": []}
+    items = response.json()["items"]
+    assert [(item["name"], item["risk"]) for item in items] == [
+        ("calculator", "low"),
+        ("current_time", "low"),
+    ]

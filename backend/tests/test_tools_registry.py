@@ -25,9 +25,9 @@ def call(name: str, arguments: str) -> ToolCall:
     return ToolCall("1", name, arguments)
 
 
-def test_the_real_registry_is_empty_and_cannot_be_written() -> None:
+def test_the_real_registry_holds_the_built_in_tools_and_cannot_be_written() -> None:
     tools = get_registry()
-    assert dict(tools) == {}
+    assert sorted(tools) == ["calculator", "current_time"]
     with pytest.raises(TypeError):
         tools["shell"] = None  # type: ignore[index]
     check_registry(tools)

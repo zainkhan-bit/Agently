@@ -10,6 +10,7 @@
       "backend/tests/test_auth_logging.py",
       "backend/tests/test_auth_settings.py",
       "backend/tests/test_auth_throttling.py",
+      "backend/tests/test_builtin_tools.py",
       "backend/tests/test_client_ip.py",
       "backend/tests/test_conversations.py",
       "backend/tests/test_db_drop.py",
