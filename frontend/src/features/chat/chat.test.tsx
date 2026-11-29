@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentView } from "@/features/agents/AgentView";
@@ -29,7 +35,11 @@ const agent = {
   description: null,
   instructions: "Be kind.",
 };
-const message = (sequence: number, role: "user" | "assistant", content: string): ChatMessage => ({
+const message = (
+  sequence: number,
+  role: "user" | "assistant",
+  content: string,
+): ChatMessage => ({
   id: `m${sequence}`,
   sequence,
   role,
@@ -42,7 +52,10 @@ const message = (sequence: number, role: "user" | "assistant", content: string):
 const SOURCES = `${AGENT}/sources`;
 const document = (status: string) => ({ id: "d1", name: "policy.txt", status });
 
-let routes: Record<string, (init?: RequestInit) => Response | Promise<Response>>;
+let routes: Record<
+  string,
+  (init?: RequestInit) => Response | Promise<Response>
+>;
 const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   const key = `${init?.method ?? "GET"} ${url.split("?")[0]}`;
   const route = routes[key] ?? routes[`${init?.method ?? "GET"} ${url}`];
@@ -53,12 +66,17 @@ const confirmMock = vi.fn(() => true);
 
 const fail = (status: number, code: string, text: string) =>
   Response.json({ error: { code, message: text } }, { status });
-const page = (items: ChatMessage[], next_before: number | null = null) => () =>
-  Response.json({ items, next_before });
-const event = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+const page =
+  (items: ChatMessage[], next_before: number | null = null) =>
+  () =>
+    Response.json({ items, next_before });
+const event = (name: string, data: unknown) =>
+  `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
-const streamCalls = () => fetchMock.mock.calls.filter(([url]) => url.startsWith(STREAM));
-const sentBody = (n = 0) => JSON.parse(String(streamCalls()[n][1]?.body)) as Record<string, string>;
+const streamCalls = () =>
+  fetchMock.mock.calls.filter(([url]) => url.startsWith(STREAM));
+const sentBody = (n = 0) =>
+  JSON.parse(String(streamCalls()[n][1]?.body)) as Record<string, string>;
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const STOP = `${CHAT}/messages/stop`;
 const stopCalls = () => fetchMock.mock.calls.filter(([url]) => url === STOP);
@@ -91,7 +109,9 @@ function live() {
           // already closed
         }
       });
-      return new Response(body, { headers: { "Content-Type": "text/event-stream" } });
+      return new Response(body, {
+        headers: { "Content-Type": "text/event-stream" },
+      });
     },
     push: (text: string) => control.enqueue(encoder.encode(text)),
     end: () => control.close(),
@@ -110,7 +130,8 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("confirm", confirmMock);
   routes = {
-    "GET /api/workspaces/w1": () => Response.json({ id: "w1", name: "Team", role: "owner" }),
+    "GET /api/workspaces/w1": () =>
+      Response.json({ id: "w1", name: "Team", role: "owner" }),
     [`GET ${AGENT}`]: () => Response.json(agent),
     "GET /api/workspaces/w1/agent-builder": () =>
       Response.json({ available: true, disclosure: "none" }),
@@ -130,7 +151,9 @@ afterEach(() => {
 
 describe("events", () => {
   it("are split at blank lines, also across chunks", () => {
-    const text = event("piece", { text: "a\n\nb" }) + event("done", { message: 1, answer: 2 });
+    const text =
+      event("piece", { text: "a\n\nb" }) +
+      event("done", { message: 1, answer: 2 });
     const first = parseEvents(text.slice(0, 10));
     expect(first.events).toEqual([]);
     const all = parseEvents(first.rest + text.slice(10));
@@ -146,10 +169,15 @@ describe("plain text", () => {
   const evil = `<script>window.hit=1</script><img src=x onerror="window.hit=1"> **bold** [x](javascript:alert(1))`;
 
   it("shows stored messages literally", async () => {
-    routes[`GET ${CHAT}/messages`] = page([message(1, "user", evil), message(2, "assistant", evil)]);
+    routes[`GET ${CHAT}/messages`] = page([
+      message(1, "user", evil),
+      message(2, "assistant", evil),
+    ]);
     const { container } = view();
     expect(await screen.findAllByText(evil)).toHaveLength(2);
-    expect(container.querySelector("script, img, a[href^='javascript'], strong")).toBeNull();
+    expect(
+      container.querySelector("script, img, a[href^='javascript'], strong"),
+    ).toBeNull();
     expect("hit" in window).toBe(false);
   });
 
@@ -163,7 +191,9 @@ describe("plain text", () => {
     stream.push(event("message", message(1, "user", "hi")));
     stream.push(event("piece", { text: evil }));
     expect(await screen.findByText(evil)).toBeInTheDocument();
-    expect(container.querySelector("script, img, a[href^='javascript']")).toBeNull();
+    expect(
+      container.querySelector("script, img, a[href^='javascript']"),
+    ).toBeNull();
     stream.end();
   });
 });
@@ -171,7 +201,9 @@ describe("plain text", () => {
 describe("chat", () => {
   it("says when there are no messages yet", async () => {
     view();
-    expect(screen.getByRole("status")).toHaveTextContent("Loading conversation");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Loading conversation",
+    );
     expect(await screen.findByText(/No messages yet/)).toBeInTheDocument();
     expect(composer()).toBeEnabled();
   });
@@ -192,10 +224,15 @@ describe("chat", () => {
     stream.push(event("piece", { text: "there" }));
     expect(await screen.findByText("Hi there")).toBeInTheDocument();
     stream.push(
-      event("done", { message: message(1, "user", "Hello"), answer: message(2, "assistant", "Hi there") }),
+      event("done", {
+        message: message(1, "user", "Hello"),
+        answer: message(2, "assistant", "Hi there"),
+      }),
     );
     stream.end();
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Answer complete."));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Answer complete."),
+    );
     expect(screen.getAllByText("Hi there")).toHaveLength(1);
     expect(screen.getAllByText("Hello")).toHaveLength(1);
     expect(screen.getByText(/version 2/)).toBeInTheDocument();
@@ -221,7 +258,8 @@ describe("chat", () => {
   });
 
   it("sends with Enter but not with Shift+Enter", async () => {
-    routes[`POST ${STREAM}`] = () => fail(409, "agent_paused", "This agent is paused.");
+    routes[`POST ${STREAM}`] = () =>
+      fail(409, "agent_paused", "This agent is paused.");
     view();
     await screen.findByLabelText("Message");
     type("Hello");
@@ -246,17 +284,29 @@ describe("chat", () => {
     routes[`POST ${STOP}`] = stop.response;
     routes[`GET ${CHAT}/messages`] = () =>
       Response.json({
-        items: [{ ...message(1, "user", "Hello"), request_id: sentBody().request_id }],
+        items: [
+          { ...message(1, "user", "Hello"), request_id: sentBody().request_id },
+        ],
         next_before: null,
       });
     fireEvent.click(button("Stop answering"));
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Stopping"));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Stopping"),
+    );
     expect(streamCalls()[0][1]?.signal?.aborted).toBe(true);
     // Only the answer to this message, and no retry until the server has stopped it.
-    expect(JSON.parse(String(stopCalls()[0][1]?.body))).toEqual({ request_id: sentBody().request_id });
-    expect(screen.queryByRole("button", { name: "Retry the last message" })).toBeNull();
+    expect(JSON.parse(String(stopCalls()[0][1]?.body))).toEqual({
+      request_id: sentBody().request_id,
+    });
+    expect(
+      screen.queryByRole("button", { name: "Retry the last message" }),
+    ).toBeNull();
     stop.release();
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Stopped. No answer was saved."));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Stopped. No answer was saved.",
+      ),
+    );
     expect(screen.queryByText("Partial")).toBeNull();
     const second = live();
     routes[`POST ${STREAM}`] = second.response;
@@ -276,7 +326,9 @@ describe("chat", () => {
     routes[`POST ${STOP}`] = stopped;
     routes[`GET ${CHAT}/messages`] = page([message(1, "user", "Hello")]);
     fireEvent.click(button("Stop answering"));
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Stopped"));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Stopped"),
+    );
     routes[`POST ${STREAM}`] = live().response;
     type("Something else");
     expect(button("Send")).toHaveAttribute("aria-disabled", "false");
@@ -297,14 +349,21 @@ describe("chat", () => {
     routes[`GET ${CHAT}/messages`] = () => {
       const id = sentBody().request_id;
       return Response.json({
-        items: [{ ...message(1, "user", "Hello"), request_id: id }, message(2, "assistant", "Kept")],
+        items: [
+          { ...message(1, "user", "Hello"), request_id: id },
+          message(2, "assistant", "Kept"),
+        ],
         next_before: null,
       });
     };
     fireEvent.click(button("Stop answering"));
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("saved after all"));
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("saved after all"),
+    );
     expect(screen.getByText("Kept")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Retry the last message" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Retry the last message" }),
+    ).toBeNull();
   });
 
   it("gives the text back when it was stopped before the server kept it", async () => {
@@ -316,8 +375,12 @@ describe("chat", () => {
     routes[`POST ${STOP}`] = stopped;
     fireEvent.click(button("Stop answering"));
     await waitFor(() => expect(composer().value).toBe("Keep me"));
-    expect(screen.getByRole("status")).toHaveTextContent("Your message was not saved");
-    expect(screen.queryByRole("button", { name: "Retry the last message" })).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Your message was not saved",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Retry the last message" }),
+    ).toBeNull();
   });
 
   it("treats a retry as a message the server may have", async () => {
@@ -328,30 +391,46 @@ describe("chat", () => {
     type("Hello");
     fireEvent.click(button("Send"));
     routes[`POST ${STOP}`] = stopped;
-    const kept = () => ({ ...message(1, "user", "Hello"), request_id: sentBody().request_id });
-    routes[`GET ${CHAT}/messages`] = () => Response.json({ items: [kept()], next_before: null });
+    const kept = () => ({
+      ...message(1, "user", "Hello"),
+      request_id: sentBody().request_id,
+    });
+    routes[`GET ${CHAT}/messages`] = () =>
+      Response.json({ items: [kept()], next_before: null });
     fireEvent.click(button("Stop answering"));
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Stopped"));
-    routes[`POST ${STREAM}`] = () => fail(409, "answer_in_progress", "The agent is still answering.");
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent("Stopped"),
+    );
+    routes[`POST ${STREAM}`] = () =>
+      fail(409, "answer_in_progress", "The agent is still answering.");
     fireEvent.click(button("Retry the last message"));
-    expect(await screen.findByRole("alert")).toHaveTextContent("The agent is still answering.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The agent is still answering.",
+    );
     expect(sentBody(1)).toEqual(sentBody(0));
     expect(composer().value).toBe(""); // not offered as a new message
     expect(screen.getByText("Hello")).toBeInTheDocument();
     expect(button("Retry the last message")).toBeInTheDocument();
-    const reloads = fetchMock.mock.calls.filter(([url]) => url === `${CHAT}/messages`);
+    const reloads = fetchMock.mock.calls.filter(
+      ([url]) => url === `${CHAT}/messages`,
+    );
     expect(reloads.length).toBeGreaterThanOrEqual(3); // first load, after the stop, after the refusal
   });
 
   it("puts refused text back and shows why", async () => {
-    routes[`POST ${STREAM}`] = () => fail(429, "rate_limited", "You sent too many messages.");
+    routes[`POST ${STREAM}`] = () =>
+      fail(429, "rate_limited", "You sent too many messages.");
     view();
     await screen.findByLabelText("Message");
     type("Keep me");
     fireEvent.click(button("Send"));
     await waitFor(() => expect(composer().value).toBe("Keep me"));
-    expect(screen.getByRole("status")).toHaveTextContent("You sent too many messages.");
-    expect(screen.queryByRole("button", { name: "Retry the last message" })).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "You sent too many messages.",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Retry the last message" }),
+    ).toBeNull();
   });
 
   it("shows a failed answer with the reason and a retry of the same request", async () => {
@@ -365,12 +444,18 @@ describe("chat", () => {
     stream.push(event("piece", { text: "Half" }));
     routes[`GET ${CHAT}/messages`] = () =>
       Response.json({
-        items: [{ ...message(1, "user", "Hello"), request_id: sentBody().request_id }],
+        items: [
+          { ...message(1, "user", "Hello"), request_id: sentBody().request_id },
+        ],
         next_before: null,
       });
-    stream.push(event("error", { code: "provider_timeout", message: "Took too long." }));
+    stream.push(
+      event("error", { code: "provider_timeout", message: "Took too long." }),
+    );
     stream.end();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Took too long.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Took too long.",
+    );
     expect(screen.queryByText("Half")).toBeNull();
     routes[`POST ${STREAM}`] = live().response;
     fireEvent.click(button("Retry the last message"));
@@ -386,7 +471,9 @@ describe("chat", () => {
     fireEvent.click(button("Send"));
     stream.push(event("message", message(1, "user", "Hello")));
     routes[`GET ${CHAT}/messages`] = page([message(1, "user", "Hello")]);
-    stream.push(event("error", { code: "provider_timeout", message: "Took too long." }));
+    stream.push(
+      event("error", { code: "provider_timeout", message: "Took too long." }),
+    );
     stream.end();
     await screen.findByRole("alert");
     routes[`POST ${STREAM}`] = live().response;
@@ -406,11 +493,15 @@ describe("chat", () => {
     stream.push(event("message", message(1, "user", "Hello")));
     routes[`GET ${CHAT}/messages`] = () =>
       Response.json({
-        items: [{ ...message(1, "user", "Hello"), request_id: sentBody().request_id }],
+        items: [
+          { ...message(1, "user", "Hello"), request_id: sentBody().request_id },
+        ],
         next_before: null,
       });
     stream.end();
-    expect(await screen.findByRole("alert")).toHaveTextContent("may have been saved");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "may have been saved",
+    );
     expect(button("Retry the last message")).toBeInTheDocument();
   });
 
@@ -418,7 +509,9 @@ describe("chat", () => {
     routes[`GET ${CHAT}/messages`] = page([message(1, "user", "Lost")]);
     routes[`POST ${STREAM}`] = live().response;
     view();
-    fireEvent.click(await screen.findByRole("button", { name: "Retry the last message" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Retry the last message" }),
+    );
     expect(sentBody()).toEqual({ request_id: "r1", content: "Lost" });
   });
 
@@ -428,17 +521,29 @@ describe("chat", () => {
       return () => {
         calls += 1;
         return calls === 1
-          ? Response.json({ items: [message(3, "user", "new")], next_before: 3 })
-          : Response.json({ items: [message(1, "user", "old"), message(2, "assistant", "a")], next_before: null });
+          ? Response.json({
+              items: [message(3, "user", "new")],
+              next_before: 3,
+            })
+          : Response.json({
+              items: [message(1, "user", "old"), message(2, "assistant", "a")],
+              next_before: null,
+            });
       };
     })();
     view();
-    fireEvent.click(await screen.findByRole("button", { name: "Show earlier messages" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Show earlier messages" }),
+    );
     await screen.findByText("old");
-    const items = screen.getAllByRole("listitem").map((item) => item.textContent);
+    const items = screen
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
     expect(items[0]).toContain("old");
     expect(items[2]).toContain("new");
-    expect(screen.queryByRole("button", { name: "Show earlier messages" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Show earlier messages" }),
+    ).toBeNull();
   });
 
   it.each([
@@ -447,21 +552,28 @@ describe("chat", () => {
   ])("cannot send to a %s agent", async (status, until) => {
     routes[`GET ${AGENT}`] = () => Response.json({ ...agent, status });
     view();
-    expect(await screen.findByText(new RegExp(`It cannot answer until it is ${until}`))).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        new RegExp(`It cannot answer until it is ${until}`),
+      ),
+    ).toBeInTheDocument();
     expect(composer()).toBeDisabled();
     expect(button("Send")).toBeDisabled();
   });
 
   it("checks the agent again when the server says it was paused", async () => {
     routes[`POST ${STREAM}`] = () => {
-      routes[`GET ${AGENT}`] = () => Response.json({ ...agent, status: "paused" });
+      routes[`GET ${AGENT}`] = () =>
+        Response.json({ ...agent, status: "paused" });
       return fail(409, "agent_paused", "This agent is paused.");
     };
     view();
     await screen.findByLabelText("Message");
     type("Hello");
     fireEvent.click(button("Send"));
-    expect(await screen.findByText(/This agent is paused. It cannot answer/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/This agent is paused. It cannot answer/),
+    ).toBeInTheDocument();
   });
 
   it("names who receives the messages before anyone types", async () => {
@@ -470,8 +582,13 @@ describe("chat", () => {
     routes[`POST ${STREAM}`] = live().response;
     view();
     const notice = await screen.findByText(/sent to Google Gemini/);
-    expect(notice).toHaveTextContent("Your messages, the conversation so far and the agent's instructions");
-    expect(composer()).toHaveAttribute("aria-describedby", expect.stringContaining(notice.id));
+    expect(notice).toHaveTextContent(
+      "Your messages, the conversation so far and the agent's instructions",
+    );
+    expect(composer()).toHaveAttribute(
+      "aria-describedby",
+      expect.stringContaining(notice.id),
+    );
     type("Hello");
     fireEvent.click(button("Send"));
     expect(streamCalls()[0][0]).toBe(`${STREAM}?disclosure=gemini_free`);
@@ -481,13 +598,19 @@ describe("chat", () => {
     routes[`POST ${STREAM}`] = () => {
       routes["GET /api/workspaces/w1/agent-builder"] = () =>
         Response.json({ available: true, disclosure: "gemini_paid" });
-      return fail(409, "disclosure_changed", "Who receives what you type has changed.");
+      return fail(
+        409,
+        "disclosure_changed",
+        "Who receives what you type has changed.",
+      );
     };
     view();
     await screen.findByLabelText("Message");
     type("Hello");
     fireEvent.click(button("Send"));
-    expect(await screen.findByText(/sent to Google Gemini/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/sent to Google Gemini/),
+    ).toBeInTheDocument();
     expect(composer().value).toBe("Hello");
   });
 
@@ -495,17 +618,24 @@ describe("chat", () => {
     routes["GET /api/workspaces/w1/agent-builder"] = () =>
       Response.json({ available: false, disclosure: "none" });
     view();
-    expect(await screen.findByText(/no AI provider is set up/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/no AI provider is set up/),
+    ).toBeInTheDocument();
     expect(composer()).toBeDisabled();
   });
 
   it("shows a load failure with a retry, and a missing conversation", async () => {
-    routes[`GET ${CHAT}/messages`] = () => Promise.reject(new TypeError("down"));
+    routes[`GET ${CHAT}/messages`] = () =>
+      Promise.reject(new TypeError("down"));
     view();
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the server");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not reach the server",
+    );
     routes[`GET ${CHAT}/messages`] = () => fail(404, "not_found", "Not found.");
     fireEvent.click(button("Retry"));
-    expect(await screen.findByRole("heading", { name: "Conversation not found" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("heading", { name: "Conversation not found" }),
+    ).toBeInTheDocument();
   });
 
   it("deletes after asking", async () => {
@@ -514,10 +644,14 @@ describe("chat", () => {
     await screen.findByLabelText("Message");
     confirmMock.mockReturnValueOnce(false);
     fireEvent.click(button("Delete permanently"));
-    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+    expect(
+      fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE"),
+    ).toBe(false);
     fireEvent.click(button("Delete permanently"));
     await waitFor(() =>
-      expect(router.replace).toHaveBeenCalledWith("/workspaces/w1/agents/a1/conversations"),
+      expect(router.replace).toHaveBeenCalledWith(
+        "/workspaces/w1/agents/a1/conversations",
+      ),
     );
   });
 
@@ -534,12 +668,16 @@ describe("chat", () => {
     expect(streamCalls()[0][1]?.signal?.aborted).toBe(true);
     const stop = stopCalls()[0];
     expect(stop?.[1]?.keepalive).toBe(true);
-    expect(JSON.parse(String(stop?.[1]?.body))).toEqual({ request_id: sentBody().request_id });
+    expect(JSON.parse(String(stop?.[1]?.body))).toEqual({
+      request_id: sentBody().request_id,
+    });
   });
 });
 
 describe("sources", () => {
-  const cited = (...sources: { name: string | null; page: number | null }[]) => ({
+  const cited = (
+    ...sources: { name: string | null; page: number | null }[]
+  ) => ({
     ...message(2, "assistant", "Delivery takes 3 to 5 days."),
     sources,
   });
@@ -557,12 +695,17 @@ describe("sources", () => {
     ]);
     view();
     expect(
-      await screen.findByText("Sources: policy.txt; terms.pdf, page 3; deleted document"),
+      await screen.findByText(
+        "Sources: policy.txt; terms.pdf, page 3; deleted document",
+      ),
     ).toBeInTheDocument();
   });
 
   it("are not mentioned for an answer that cites nothing", async () => {
-    routes[`GET ${CHAT}/messages`] = page([message(1, "user", "Hi"), message(2, "assistant", "Hello")]);
+    routes[`GET ${CHAT}/messages`] = page([
+      message(1, "user", "Hi"),
+      message(2, "assistant", "Hello"),
+    ]);
     view();
     await screen.findByText("Hello");
     expect(screen.queryByText(/Sources:/)).toBeNull();
@@ -596,7 +739,9 @@ describe("sources", () => {
     ]);
     const { container } = view();
     expect(
-      await screen.findByText("Sources: <b>bold</b><img src=x onerror=alert(1)>"),
+      await screen.findByText(
+        "Sources: <b>bold</b><img src=x onerror=alert(1)>",
+      ),
     ).toBeInTheDocument();
     expect(container.querySelector("b, img")).toBeNull();
   });
@@ -605,9 +750,16 @@ describe("sources", () => {
     routes["GET /api/workspaces/w1/agent-builder"] = () =>
       Response.json({ available: true, disclosure: "gemini_free" });
     routes[`GET ${SOURCES}`] = () =>
-      Response.json({ items: [document("failed"), document("ready")], total: 2 });
+      Response.json({
+        items: [document("failed"), document("ready")],
+        total: 2,
+      });
     view();
-    expect(await screen.findByText(/excerpts of its documents are sent to Google Gemini/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        /excerpts of its documents are sent to Google Gemini/,
+      ),
+    ).toBeInTheDocument();
   });
 
   it("name document excerpts once a document became ready during the conversation", async () => {
@@ -615,18 +767,32 @@ describe("sources", () => {
       Response.json({ available: true, disclosure: "gemini_free" });
     let ready = false;
     routes[`GET ${SOURCES}`] = () =>
-      Response.json({ items: [document(ready ? "ready" : "processing")], total: 1 });
+      Response.json({
+        items: [document(ready ? "ready" : "processing")],
+        total: 1,
+      });
     const stream = live();
     routes[`POST ${STREAM}`] = stream.response;
     view();
-    await screen.findByText(/conversation so far and the agent's instructions are sent/);
+    await screen.findByText(
+      /conversation so far and the agent's instructions are sent/,
+    );
     ready = true;
     type("Hi");
     fireEvent.click(button("Send"));
     stream.push(event("message", message(1, "user", "Hi")));
-    stream.push(event("done", { message: message(1, "user", "Hi"), answer: message(2, "assistant", "Hello") }));
+    stream.push(
+      event("done", {
+        message: message(1, "user", "Hi"),
+        answer: message(2, "assistant", "Hello"),
+      }),
+    );
     stream.end();
-    expect(await screen.findByText(/excerpts of its documents are sent to Google Gemini/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        /excerpts of its documents are sent to Google Gemini/,
+      ),
+    ).toBeInTheDocument();
   });
 
   it("keep the usual notice when no document is ready", async () => {
@@ -636,7 +802,9 @@ describe("sources", () => {
       Response.json({ items: [document("processing")], total: 1 });
     view();
     const notice = await screen.findByText(/sent to Google Gemini/);
-    expect(notice).toHaveTextContent("Your messages, the conversation so far and the agent's instructions are");
+    expect(notice).toHaveTextContent(
+      "Your messages, the conversation so far and the agent's instructions are",
+    );
   });
 });
 
@@ -650,27 +818,37 @@ describe("conversation list", () => {
   };
 
   it("lists the person's conversations and starts a new one", async () => {
-    routes[`GET ${CHATS}`] = () => Response.json({ items: [conversation], total: 1 });
-    routes[`POST ${CHATS}`] = () => Response.json({ ...conversation, id: "c2" }, { status: 201 });
+    routes[`GET ${CHATS}`] = () =>
+      Response.json({ items: [conversation], total: 1 });
+    routes[`POST ${CHATS}`] = () =>
+      Response.json({ ...conversation, id: "c2" }, { status: 201 });
     render(<ChatList workspaceId="w1" agentId="a1" />);
-    expect(await screen.findByRole("link", { name: /Conversation started/ })).toHaveAttribute(
-      "href",
-      "/workspaces/w1/agents/a1/conversations/c1",
-    );
+    expect(
+      await screen.findByRole("link", { name: /Conversation started/ }),
+    ).toHaveAttribute("href", "/workspaces/w1/agents/a1/conversations/c1");
     expect(screen.getByText(/2 messages/)).toBeInTheDocument();
-    expect(screen.getByText(/Only you can see your conversations/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Only you can see your conversations/),
+    ).toBeInTheDocument();
     fireEvent.click(button("New conversation"));
     await waitFor(() =>
-      expect(router.push).toHaveBeenCalledWith("/workspaces/w1/agents/a1/conversations/c2"),
+      expect(router.push).toHaveBeenCalledWith(
+        "/workspaces/w1/agents/a1/conversations/c2",
+      ),
     );
   });
 
   it("starts none for a paused agent and says when there are none", async () => {
-    routes[`GET ${AGENT}`] = () => Response.json({ ...agent, status: "paused" });
+    routes[`GET ${AGENT}`] = () =>
+      Response.json({ ...agent, status: "paused" });
     routes[`GET ${CHATS}`] = () => Response.json({ items: [], total: 0 });
     render(<ChatList workspaceId="w1" agentId="a1" />);
-    expect(await screen.findByText("No conversations yet.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "New conversation" })).toBeNull();
+    expect(
+      await screen.findByText("No conversations yet."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "New conversation" }),
+    ).toBeNull();
     expect(screen.getByText(/This agent is paused/)).toBeInTheDocument();
   });
 });
@@ -678,18 +856,170 @@ describe("conversation list", () => {
 describe("owners are warned", () => {
   it("that deleting an agent deletes everyone's conversations", async () => {
     render(<AgentView workspaceId="w1" agentId="a1" />);
-    expect(await screen.findByText(/everyone's conversations with it/)).toHaveTextContent(
-      "you cannot see what you would delete",
-    );
-    expect(screen.getByRole("link", { name: "Chat with this agent" })).toHaveAttribute(
-      "href",
-      "/workspaces/w1/agents/a1/conversations",
-    );
+    expect(
+      await screen.findByText(/everyone's conversations with it/),
+    ).toHaveTextContent("you cannot see what you would delete");
+    expect(
+      screen.getByRole("link", { name: "Chat with this agent" }),
+    ).toHaveAttribute("href", "/workspaces/w1/agents/a1/conversations");
   });
 
   it("that deleting a workspace deletes everyone's conversations", async () => {
     routes["GET /api/workspaces/w1/members"] = () => Response.json([]);
     render(<WorkspaceSettings id="w1" />);
-    expect(await screen.findByText(/private conversations with them, which you cannot see/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        /private conversations with them, which you cannot see/,
+      ),
+    ).toBeInTheDocument();
+  });
+});
+
+describe("memory in chat", () => {
+  const MEMORY = `${AGENT}/memory`;
+  const memoryOf =
+    (enabled: boolean, ...from: (string | null)[]) =>
+    () =>
+      Response.json({
+        enabled,
+        max_notes: 30,
+        max_chars: 300,
+        notes: from.map((conversation, index) => ({
+          id: `n${index}`,
+          text: `note ${index}`,
+          from_conversation: conversation,
+          from_sequence: conversation ? 1 : null,
+          created_at: "2026-11-29T10:00:00Z",
+          updated_at: "2026-11-29T10:00:00Z",
+        })),
+      });
+  const long = "x".repeat(400);
+
+  beforeEach(() => {
+    routes[`GET ${CHAT}/messages`] = page([
+      message(1, "user", long),
+      message(2, "assistant", "Hi"),
+    ]);
+    routes[`GET ${MEMORY}`] = memoryOf(true);
+  });
+
+  it("offers Remember this on the person's own messages only", async () => {
+    view();
+    await screen.findByText("Hi");
+    expect(
+      await screen.findAllByRole("button", { name: "Remember this" }),
+    ).toHaveLength(1);
+  });
+
+  it("offers nothing while memory is off", async () => {
+    routes[`GET ${MEMORY}`] = memoryOf(false);
+    view();
+    await screen.findByText("Hi");
+    await settle();
+    expect(screen.queryByRole("button", { name: "Remember this" })).toBeNull();
+  });
+
+  it("fills the editor with the message cut to the cap and saves it with its source", async () => {
+    let body: unknown = null;
+    routes[`POST ${CHAT}/remember`] = (init) => {
+      body = JSON.parse(String(init?.body));
+      return Response.json({}, { status: 201 });
+    };
+    view();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remember this" }),
+    );
+    const editor = screen.getByLabelText(
+      "Note to save to your memory",
+    ) as HTMLTextAreaElement;
+    expect(editor.value).toBe("x".repeat(300));
+    fireEvent.change(editor, { target: { value: "likes short answers" } });
+    fireEvent.click(button("Save note"));
+    expect(
+      await screen.findByText("Saved to your memory for this agent."),
+    ).toBeInTheDocument();
+    expect(body).toEqual({ sequence: 1, text: "likes short answers" });
+    expect(screen.queryByLabelText("Note to save to your memory")).toBeNull();
+  });
+
+  it("shows the server's refusal and keeps the editor open", async () => {
+    routes[`POST ${CHAT}/remember`] = () =>
+      fail(422, "memory_secret", "This looks like a password or PIN.");
+    view();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remember this" }),
+    );
+    fireEvent.click(button("Save note"));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This looks like a password or PIN.",
+    );
+    expect(
+      screen.getByLabelText("Note to save to your memory"),
+    ).toBeInTheDocument();
+  });
+
+  it("offers to delete the notes saved from this conversation, unchecked", async () => {
+    routes[`GET ${MEMORY}`] = memoryOf(true, "c1", "c1", "other", null);
+    const urls: string[] = [];
+    routes[`DELETE ${CHAT}`] = () => new Response(null, { status: 204 });
+    view();
+    const box = await screen.findByLabelText(
+      "Also delete the 2 notes saved from this conversation",
+    );
+    expect(box).not.toBeChecked();
+    fireEvent.click(button("Delete permanently"));
+    await waitFor(() => expect(router.replace).toHaveBeenCalled());
+    urls.push(
+      ...fetchMock.mock.calls
+        .filter(([, i]) => i?.method === "DELETE")
+        .map(([u]) => u),
+    );
+    expect(urls).toEqual([CHAT]);
+  });
+
+  it("deletes the notes too when the box is checked", async () => {
+    routes[`GET ${MEMORY}`] = memoryOf(true, "c1");
+    routes[`DELETE ${CHAT}`] = () => new Response(null, { status: 204 });
+    view();
+    fireEvent.click(
+      await screen.findByLabelText(
+        "Also delete the 1 note saved from this conversation",
+      ),
+    );
+    fireEvent.click(button("Delete permanently"));
+    await waitFor(() => expect(router.replace).toHaveBeenCalled());
+    const urls = fetchMock.mock.calls
+      .filter(([, i]) => i?.method === "DELETE")
+      .map(([u]) => u);
+    expect(urls).toEqual([`${CHAT}?delete_notes=true`]);
+  });
+
+  it("shows no box when no note came from this conversation", async () => {
+    routes[`GET ${MEMORY}`] = memoryOf(true, "other");
+    view();
+    await screen.findByText("Hi");
+    await settle();
+    expect(screen.queryByLabelText(/Also delete/)).toBeNull();
+  });
+
+  it("the notice names memory notes only when they are sent", async () => {
+    routes["GET /api/workspaces/w1/agent-builder"] = () =>
+      Response.json({ available: true, disclosure: "gemini_free" });
+    routes[`GET ${MEMORY}`] = memoryOf(true, null);
+    view();
+    await waitFor(() =>
+      expect(
+        screen.getByText(/your memory notes are sent/),
+      ).toBeInTheDocument(),
+    );
+    cleanup();
+    routes[`GET ${MEMORY}`] = memoryOf(false, null);
+    view();
+    await screen.findByText("Hi");
+    await settle();
+    expect(
+      screen.getByText(/the agent's instructions are sent/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/memory notes/)).toBeNull();
   });
 });

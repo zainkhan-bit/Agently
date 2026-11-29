@@ -1,19 +1,39 @@
 "use client";
 
 import Link from "next/link";
-import { type FormEvent, type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type FormEvent,
+  Fragment,
+  type KeyboardEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { buttonClass } from "@/components/buttonClass";
 import { ErrorRetry } from "@/components/ErrorRetry";
 import { PageHeading } from "@/components/PageHeading";
 import { AgentMissing } from "@/features/agents/AgentMissing";
 import { noticeText } from "@/features/agents/disclosure";
-import { chatPath, chatsPath, sourcesPath } from "@/features/agents/paths";
+import {
+  chatPath,
+  chatsPath,
+  memoryPath,
+  sourcesPath,
+} from "@/features/agents/paths";
 import { useAgent } from "@/features/agents/useAgent";
 import { useBuilder } from "@/features/agents/useBuilder";
 import { SOURCES_PAGE, type SourcePage } from "@/features/knowledge/types";
+import type { Memory } from "@/features/memory/types";
 import { WorkspaceMissing } from "@/features/workspaces/WorkspaceMissing";
-import { ApiError, apiFetch, errorMessage, NetworkError } from "@/lib/api";
+import {
+  ApiError,
+  apiFetch,
+  apiSend,
+  errorMessage,
+  NetworkError,
+} from "@/lib/api";
 import { usePageRouter } from "@/lib/usePageRouter";
 
 import { StreamBrokenError, streamMessage } from "./stream";
@@ -68,10 +88,11 @@ type Props = { workspaceId: string; agentId: string; conversationId: string };
 
 export function ChatView({ workspaceId, agentId, conversationId }: Props) {
   const router = usePageRouter();
-  const { state: agentState, load: loadAgent, refresh: refreshAgent } = useAgent(
-    workspaceId,
-    agentId,
-  );
+  const {
+    state: agentState,
+    load: loadAgent,
+    refresh: refreshAgent,
+  } = useAgent(workspaceId, agentId);
   const { builder, disclosure, load: loadBuilder } = useBuilder(workspaceId);
   const path = chatPath(workspaceId, agentId, conversationId);
   const [history, setHistory] = useState<History>({ kind: "loading" });
@@ -91,11 +112,17 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
 
   useEffect(() => {
     let current = true;
-    apiFetch<SourcePage>(`${sourcesPath(workspaceId, agentId)}?limit=${SOURCES_PAGE}`, {
-      cache: "no-store",
-    })
+    apiFetch<SourcePage>(
+      `${sourcesPath(workspaceId, agentId)}?limit=${SOURCES_PAGE}`,
+      {
+        cache: "no-store",
+      },
+    )
       .then(({ data }) => {
-        if (current) setHasDocuments(data.items.some((source) => source.status === "ready"));
+        if (current)
+          setHasDocuments(
+            data.items.some((source) => source.status === "ready"),
+          );
       })
       .catch(() => undefined);
     return () => {
@@ -103,15 +130,46 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
     };
   }, [workspaceId, agentId, answers]);
 
+  // The person's own memory for this agent: whether "Remember this" is offered, what the notice
+  // says, and how many notes were saved from this conversation. Read again after each save.
+  const [memory, setMemory] = useState<Memory | null>(null);
+  const [memoryReads, setMemoryReads] = useState(0);
+  const [remembering, setRemembering] = useState<{
+    sequence: number;
+    text: string;
+  } | null>(null);
+  const [rememberError, setRememberError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deleteNotes, setDeleteNotes] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    apiFetch<Memory>(memoryPath(workspaceId, agentId), { cache: "no-store" })
+      .then(({ data }) => {
+        if (current) setMemory(data);
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [workspaceId, agentId, memoryReads]);
+
   const load = useCallback(async () => {
     setHistory({ kind: "loading" });
     try {
-      const { data } = await apiFetch<MessagePage>(`${path}/messages`, { cache: "no-store" });
-      setHistory({ kind: "ready", messages: data.items, nextBefore: data.next_before });
+      const { data } = await apiFetch<MessagePage>(`${path}/messages`, {
+        cache: "no-store",
+      });
+      setHistory({
+        kind: "ready",
+        messages: data.items,
+        nextBefore: data.next_before,
+      });
     } catch (error) {
       const status = error instanceof ApiError ? error.status : 0;
       if (status === 401) router.replace("/login");
-      else if (status === 404 || status === 422) setHistory({ kind: "missing" });
+      else if (status === 404 || status === 422)
+        setHistory({ kind: "missing" });
       else setHistory({ kind: "error", message: errorMessage(error) });
     }
   }, [path, router]);
@@ -149,9 +207,13 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
   /** The newest messages, without hiding the ones shown meanwhile. Null if they could not be read. */
   const refreshLatest = useCallback(async (): Promise<ChatMessage[] | null> => {
     try {
-      const { data } = await apiFetch<MessagePage>(`${path}/messages`, { cache: "no-store" });
+      const { data } = await apiFetch<MessagePage>(`${path}/messages`, {
+        cache: "no-store",
+      });
       setHistory((now) =>
-        now.kind === "ready" ? { ...now, messages: merge(now.messages, data.items) } : now,
+        now.kind === "ready"
+          ? { ...now, messages: merge(now.messages, data.items) }
+          : now,
       );
       return data.items;
     } catch {
@@ -161,7 +223,9 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
 
   const add = useCallback((messages: ChatMessage[]) => {
     setHistory((now) =>
-      now.kind === "ready" ? { ...now, messages: merge(now.messages, messages) } : now,
+      now.kind === "ready"
+        ? { ...now, messages: merge(now.messages, messages) }
+        : now,
     );
   }, []);
 
@@ -169,11 +233,13 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
     return <p role="status">Loading conversation…</p>;
   }
   if (agentState.kind === "workspace missing") return <WorkspaceMissing />;
-  if (agentState.kind === "missing") return <AgentMissing workspaceId={workspaceId} />;
+  if (agentState.kind === "missing")
+    return <AgentMissing workspaceId={workspaceId} />;
   if (agentState.kind === "error") {
     return <ErrorRetry message={agentState.message} onRetry={loadAgent} />;
   }
-  if (history.kind === "missing") return <ConversationMissing {...{ workspaceId, agentId }} />;
+  if (history.kind === "missing")
+    return <ConversationMissing {...{ workspaceId, agentId }} />;
   if (history.kind === "error") {
     return <ErrorRetry message={history.message} onRetry={() => void load()} />;
   }
@@ -188,31 +254,43 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
   /** What the server says that may change what can be done next. */
   function react(error: ApiError) {
     if (error.code === "disclosure_changed") void loadBuilder();
-    if (error.code === "agent_paused" || error.code === "agent_archived") void refreshAgent();
+    if (error.code === "agent_paused" || error.code === "agent_archived")
+      void refreshAgent();
   }
 
   /**
    * After a stop or a failure, show what the server actually kept rather than guess: the
    * answer may have been saved, or the message may not have been.
    */
-  async function showWhatWasKept(requestId: string, content: string, ended: Outcome) {
+  async function showWhatWasKept(
+    requestId: string,
+    content: string,
+    ended: Outcome,
+  ) {
     const latest = await refreshLatest();
     setPending(null);
     busy.current = false;
     answering.current = null;
     if (latest === null) {
-      setOutcome({ ...ended, text: `${ended.text} Reload the page to see what was saved.` });
+      setOutcome({
+        ...ended,
+        text: `${ended.text} Reload the page to see what was saved.`,
+      });
       return;
     }
     const question = latest.find((message) => message.request_id === requestId);
-    const answered = question && latest.some((m) => m.sequence === question.sequence + 1);
+    const answered =
+      question && latest.some((m) => m.sequence === question.sequence + 1);
     if (answered) {
       setOutcome({ text: "The answer was saved after all.", alert: false });
     } else if (question) {
       setOutcome(ended);
     } else {
       setDraft((now) => now || content);
-      setOutcome({ ...ended, text: `${ended.text} Your message was not saved: it is back below.` });
+      setOutcome({
+        ...ended,
+        text: `${ended.text} Your message was not saved: it is back below.`,
+      });
     }
   }
 
@@ -237,11 +315,15 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
           if (event.type === "message") {
             add([event.message]);
             setPending((now) =>
-              now && now.requestId === requestId ? { ...now, phase: "generating", stored: true } : now,
+              now && now.requestId === requestId
+                ? { ...now, phase: "generating", stored: true }
+                : now,
             );
           } else if (event.type === "piece") {
             setPending((now) =>
-              now && now.requestId === requestId ? { ...now, text: now.text + event.text } : now,
+              now && now.requestId === requestId
+                ? { ...now, text: now.text + event.text }
+                : now,
             );
           } else if (event.type === "done") {
             add([event.answer.message, event.answer.answer]);
@@ -299,7 +381,11 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     // Enter sends; Shift+Enter starts a new line, as in most chats.
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (
+      event.key === "Enter" &&
+      !event.shiftKey &&
+      !event.nativeEvent.isComposing
+    ) {
       event.preventDefault();
       event.currentTarget.form?.requestSubmit();
     }
@@ -317,7 +403,8 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
 
   /** Only a message the server has: one it does not have went back to the box. */
   function retry() {
-    if (repeatable?.request_id) void send(repeatable.request_id, repeatable.content, true);
+    if (repeatable?.request_id)
+      void send(repeatable.request_id, repeatable.content, true);
   }
 
   async function loadEarlier() {
@@ -330,7 +417,11 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
       );
       setHistory((now) =>
         now.kind === "ready"
-          ? { ...now, messages: merge(now.messages, data.items), nextBefore: data.next_before }
+          ? {
+              ...now,
+              messages: merge(now.messages, data.items),
+              nextBefore: data.next_before,
+            }
           : now,
       );
     } catch (error) {
@@ -338,10 +429,47 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
     }
   }
 
-  async function remove() {
-    if (running || !window.confirm("Delete this conversation permanently?")) return;
+  function startRemembering(message: ChatMessage) {
+    if (!memory) return;
+    setRememberError(null);
+    setRemembering({
+      sequence: message.sequence,
+      text: message.content.slice(0, memory.max_chars),
+    });
+  }
+
+  async function saveNote(event: FormEvent) {
+    event.preventDefault();
+    if (!remembering || saving) return;
+    setSaving(true);
+    setRememberError(null);
     try {
-      await apiFetch(path, { method: "DELETE" });
+      await apiSend("POST", `${path}/remember`, remembering);
+      setRemembering(null);
+      setOutcome({
+        text: "Saved to your memory for this agent.",
+        alert: false,
+      });
+      setMemoryReads((count) => count + 1);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401)
+        router.replace("/login");
+      else setRememberError(errorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove() {
+    if (running || !window.confirm("Delete this conversation permanently?"))
+      return;
+    try {
+      await apiFetch(
+        fromHere > 0 && deleteNotes ? `${path}?delete_notes=true` : path,
+        {
+          method: "DELETE",
+        },
+      );
       document.getElementById("content")?.focus();
       router.replace(chatsPath(workspaceId, agentId));
     } catch (error) {
@@ -349,9 +477,25 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
     }
   }
 
+  const fromHere =
+    memory?.notes.filter((note) => note.from_conversation === conversationId)
+      .length ?? 0;
+  const withNotes =
+    memory !== null && memory.enabled && memory.notes.length > 0;
+  const subject = hasDocuments
+    ? withNotes
+      ? "chatKnowledgeMemory"
+      : "chatKnowledge"
+    : withNotes
+      ? "chatMemory"
+      : "chat";
+
   return (
     <div className="flex flex-col gap-6">
-      <Link href={chatsPath(workspaceId, agentId)} className="self-start underline">
+      <Link
+        href={chatsPath(workspaceId, agentId)}
+        className="self-start underline"
+      >
         All conversations with {agent.name}
       </Link>
       <PageHeading title={`Chat with ${agent.name}`} className={textClass}>
@@ -364,18 +508,28 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
         </p>
       )}
       {builder === "unavailable" && (
-        <p role="note">Chat is not available: no AI provider is set up on this server.</p>
+        <p role="note">
+          Chat is not available: no AI provider is set up on this server.
+        </p>
       )}
       {builder === "unknown" && (
         <p role="note">
           Chat is not available right now.{" "}
-          <button type="button" onClick={() => void loadBuilder()} className="underline">
+          <button
+            type="button"
+            onClick={() => void loadBuilder()}
+            className="underline"
+          >
             Check again
           </button>
         </p>
       )}
       {history.nextBefore !== null && (
-        <button type="button" onClick={() => void loadEarlier()} className={buttonClass}>
+        <button
+          type="button"
+          onClick={() => void loadEarlier()}
+          className={buttonClass}
+        >
           Show earlier messages
         </button>
       )}
@@ -385,7 +539,63 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
       ) : (
         <ol aria-label="Conversation" className="flex flex-col gap-4">
           {messages.map((message) => (
-            <MessageItem key={message.id} message={message} agentName={agent.name} />
+            <Fragment key={message.id}>
+              <MessageItem
+                message={message}
+                agentName={agent.name}
+                onRemember={
+                  message.role === "user" &&
+                  memory?.enabled &&
+                  remembering === null
+                    ? () => startRemembering(message)
+                    : undefined
+                }
+              />
+              {remembering?.sequence === message.sequence && memory && (
+                <li>
+                  <form onSubmit={saveNote} className="flex flex-col gap-2">
+                    <label htmlFor="remember-text">
+                      Note to save to your memory
+                    </label>
+                    <textarea
+                      id="remember-text"
+                      value={remembering.text}
+                      maxLength={memory.max_chars}
+                      rows={3}
+                      aria-describedby="remember-help"
+                      onChange={(event) =>
+                        setRemembering({
+                          sequence: message.sequence,
+                          text: event.target.value,
+                        })
+                      }
+                    />
+                    <p id="remember-help" className="text-sm">
+                      {remembering.text.length} of {memory.max_chars}{" "}
+                      characters. Only you can see your notes, and the agent
+                      keeps them in mind in every conversation.
+                    </p>
+                    {rememberError && <p role="alert">{rememberError}</p>}
+                    <div className="flex gap-2">
+                      <button
+                        type="submit"
+                        aria-disabled={saving}
+                        className={buttonClass}
+                      >
+                        Save note
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRemembering(null)}
+                        className={buttonClass}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                </li>
+              )}
+            </Fragment>
           ))}
           {pending && !pending.stored && (
             <li className="flex flex-col gap-1">
@@ -403,7 +613,11 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
         </ol>
       )}
       <p role="status" aria-live="polite">
-        {pending ? STATUS[pending.phase] : outcome && !outcome.alert ? outcome.text : ""}
+        {pending
+          ? STATUS[pending.phase]
+          : outcome && !outcome.alert
+            ? outcome.text
+            : ""}
       </p>
       {!pending && outcome?.alert && <p role="alert">{outcome.text}</p>}
       <div className="flex flex-wrap gap-2">
@@ -424,10 +638,13 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
         )}
       </div>
       <form onSubmit={submit} className="flex flex-col gap-2">
-        <p role="note" id="chat-notice" aria-live="polite" className="font-semibold">
-          {disclosure !== null
-            ? noticeText(disclosure, hasDocuments ? "chatKnowledge" : "chat")
-            : ""}
+        <p
+          role="note"
+          id="chat-notice"
+          aria-live="polite"
+          className="font-semibold"
+        >
+          {disclosure !== null ? noticeText(disclosure, subject) : ""}
         </p>
         <label htmlFor="chat-message" className="font-medium">
           Message
@@ -445,8 +662,8 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
           className="w-full rounded-md border border-current px-3 py-2"
         />
         <p id="chat-help" className="text-sm">
-          Enter sends, Shift+Enter starts a new line. At most {MAX_CHARACTERS.toLocaleString()}{" "}
-          characters.
+          Enter sends, Shift+Enter starts a new line. At most{" "}
+          {MAX_CHARACTERS.toLocaleString()} characters.
         </p>
         <button
           type="submit"
@@ -461,6 +678,17 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
         <h2 id="delete-heading" className="font-semibold">
           Delete conversation
         </h2>
+        {fromHere > 0 && (
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={deleteNotes}
+              onChange={(event) => setDeleteNotes(event.target.checked)}
+            />
+            Also delete the {fromHere} {fromHere === 1 ? "note" : "notes"} saved
+            from this conversation
+          </label>
+        )}
         <button
           type="button"
           aria-disabled={running}
@@ -474,7 +702,13 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
   );
 }
 
-function MessageItem({ message, agentName }: { message: ChatMessage; agentName: string }) {
+type MessageProps = {
+  message: ChatMessage;
+  agentName: string;
+  onRemember?: () => void;
+};
+
+function MessageItem({ message, agentName, onRemember }: MessageProps) {
   const mine = message.role === "user";
   return (
     <li className="flex flex-col gap-1">
@@ -482,12 +716,25 @@ function MessageItem({ message, agentName }: { message: ChatMessage; agentName: 
         {mine ? "You" : agentName}{" "}
         <span className="text-sm font-normal">
           {formatTime(message.created_at)}
-          {!mine && message.agent_version !== null && ` · version ${message.agent_version}`}
+          {!mine &&
+            message.agent_version !== null &&
+            ` · version ${message.agent_version}`}
         </span>
       </span>
       <p className={textClass}>{message.content}</p>
       {!mine && message.sources.length > 0 && (
-        <p className={`text-sm ${textClass}`}>Sources: {sourceLabels(message.sources).join("; ")}</p>
+        <p className={`text-sm ${textClass}`}>
+          Sources: {sourceLabels(message.sources).join("; ")}
+        </p>
+      )}
+      {onRemember && (
+        <button
+          type="button"
+          onClick={onRemember}
+          className="self-start text-sm underline"
+        >
+          Remember this
+        </button>
       )}
     </li>
   );
@@ -498,18 +745,31 @@ function sourceLabels(sources: Source[]): string[] {
   const labels: string[] = [];
   for (const { name, page } of sources) {
     const label =
-      name === null ? "deleted document" : page === null ? name : `${name}, page ${page}`;
+      name === null
+        ? "deleted document"
+        : page === null
+          ? name
+          : `${name}, page ${page}`;
     if (!labels.includes(label)) labels.push(label);
   }
   return labels;
 }
 
-function ConversationMissing({ workspaceId, agentId }: { workspaceId: string; agentId: string }) {
+function ConversationMissing({
+  workspaceId,
+  agentId,
+}: {
+  workspaceId: string;
+  agentId: string;
+}) {
   return (
     <div className="flex flex-col gap-4">
       <PageHeading>Conversation not found</PageHeading>
       <p>It does not exist, was deleted, or is not yours.</p>
-      <Link href={chatsPath(workspaceId, agentId)} className="self-start underline">
+      <Link
+        href={chatsPath(workspaceId, agentId)}
+        className="self-start underline"
+      >
         Your conversations with this agent
       </Link>
     </div>
