@@ -95,3 +95,30 @@ def test_private_keys_are_found() -> None:
 )
 def test_ordinary_notes_pass(text: str) -> None:
     assert find_secret(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "kind"),
+    [
+        ("password\u200bis hunter2", "password"),  # a zero-width space between the words
+        ("4111\u200b1111\u200b1111\u200b1111", "card"),
+        ("my password for gmail is hunter2", "password"),
+        ("pw: x9!kq", "password"),
+        ("PIN 4821", "password"),
+        ("pass word: abc", "password"),
+        ("4111  1111  1111  1111", "card"),  # double spaces
+        ("4111.1111.1111.1111", "card"),
+        ("-----BEGIN PGP PRIVATE KEY BLOCK-----", "private_key"),
+        ("ｐａｓｓｗｏｒｄ is hunter2", "password"),  # full-width letters
+    ],
+)
+def test_disguised_secrets_are_found(text: str, kind: str) -> None:
+    assert find_secret(text) == kind
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["my password manager is great", "the PIN code is printed on the card", "PIN pad broken"],
+)
+def test_more_talk_about_passwords_passes(text: str) -> None:
+    assert find_secret(text) is None

@@ -289,3 +289,19 @@ def test_the_largest_memory_fits_with_long_instructions() -> None:
         notes=["記" * 300] * 30,
     )
     assert prompt.messages[-1].content.count("<note>") == 30
+
+
+def test_when_notes_make_it_too_long_the_error_names_the_notes() -> None:
+    """Quotes are escaped six bytes long, so 30 quote-heavy notes and a long message can overflow."""
+    with pytest.raises(ContextTooLargeError) as caught:
+        build_prompt(
+            version(instructions="x" * 20_000),
+            [],
+            "<" * 8_000,
+            token_budget=32_000,
+            notes=['"' * 300] * 30,
+        )
+    assert "memory notes" in caught.value.message
+    with pytest.raises(ContextTooLargeError) as without:
+        build_prompt(version(instructions="x" * 100_000), [], "hi", token_budget=32_000)
+    assert "memory notes" not in without.value.message

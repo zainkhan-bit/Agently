@@ -131,6 +131,40 @@ describe("memory", () => {
     expect(screen.getByText(/No notes yet/)).toBeInTheDocument();
   });
 
+  it("a refused change clears the message of the last saved one", async () => {
+    let saves = 0;
+    routes[`POST ${MEMORY}/notes`] = () => {
+      saves += 1;
+      if (saves > 1) return fail(422, "memory_secret", "This looks like a password or PIN.");
+      memory = { ...memory, notes: [note("n1", "first")] };
+      return Response.json(memory.notes[0], { status: 201 });
+    };
+    await view();
+    fireEvent.change(await screen.findByLabelText("Note"), { target: { value: "first" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    expect(await screen.findByText("The note was saved.")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "pin = 1234" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("password or PIN");
+    expect(screen.getByRole("status")).toHaveTextContent("");
+  });
+
+  it("a save that worked is not reported as failed when the list cannot be read again", async () => {
+    let reads = 0;
+    routes[`GET ${MEMORY}`] = () => {
+      reads += 1;
+      return reads > 1 ? fail(503, "busy", "The server is busy.") : Response.json(memory);
+    };
+    routes[`POST ${MEMORY}/notes`] = () => Response.json(note("n1", "first"), { status: 201 });
+    await view();
+    fireEvent.change(await screen.findByLabelText("Note"), { target: { value: "first" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The note was saved, but the list could not be read again",
+    );
+    expect(screen.getByLabelText("Note")).toHaveValue("");
+  });
+
   it("edits a note, and cancelling keeps the old text", async () => {
     memory.notes = [note("n1", "old text")];
     routes[`PATCH ${MEMORY}/notes/n1`] = (init) => {

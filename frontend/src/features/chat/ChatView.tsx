@@ -121,6 +121,7 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
   const [saving, setSaving] = useState(false);
   const [deleteNotes, setDeleteNotes] = useState(false);
 
+  // A failed read only hides "Remember this" and the delete-notes option; the chat still works.
   useEffect(() => {
     let current = true;
     apiFetch<Memory>(memoryPath(workspaceId, agentId), { cache: "no-store" })
@@ -371,7 +372,8 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
   function startRemembering(message: ChatMessage) {
     if (!memory) return;
     setRememberError(null);
-    const text = message.content.slice(0, memory.max_chars);
+    // By characters, as the server counts them, so that no emoji is cut in half.
+    const text = Array.from(message.content).slice(0, memory.max_chars).join("");
     setRemembering({ sequence: message.sequence, text });
   }
 

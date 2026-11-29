@@ -128,7 +128,12 @@ def build_prompt(
     if knowledge is not None:
         left -= _size(NO_MATCH)  # room for saying that nothing matched, at least
     if left < 0:
-        raise ContextTooLargeError()
+        raise ContextTooLargeError(
+            "This message, the agent's instructions and your memory notes are too long to send "
+            "together. Shorten the message, or delete some notes in the Memory tab."
+            if notes
+            else None
+        )
 
     sent: list[Excerpt] = []
     blocks: list[str] = []

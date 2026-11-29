@@ -68,18 +68,25 @@ export function MemoryView({ workspaceId, agentId }: Props) {
     if (busy) return false;
     setBusy(true);
     setError(null);
+    setStatus("");
     try {
       await change();
+    } catch (caught) {
+      failed(caught, prefix);
+      setBusy(false);
+      return false;
+    }
+    // The change is made: a failed read must not make it look failed, or it would be repeated.
+    try {
       const { data } = await apiFetch<Memory>(path, { cache: "no-store" });
       setState({ kind: "ready", memory: data });
       setStatus(done);
-      return true;
     } catch (caught) {
-      failed(caught, prefix);
-      return false;
+      failed(caught, `${done.slice(0, -1)}, but the list could not be read again. `);
     } finally {
       setBusy(false);
     }
+    return true;
   }
 
   async function add(event: FormEvent) {

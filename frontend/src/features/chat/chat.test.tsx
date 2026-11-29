@@ -753,6 +753,14 @@ describe("memory in chat", () => {
     expect(screen.queryByLabelText("Note to save to your memory")).toBeNull();
   });
 
+  it("never cuts an emoji in half when filling the editor", async () => {
+    routes[`GET ${CHAT}/messages`] = page([message(1, "user", "x".repeat(299) + "😀😀")]);
+    view();
+    fireEvent.click(await screen.findByRole("button", { name: "Remember this" }));
+    const editor = screen.getByLabelText("Note to save to your memory") as HTMLTextAreaElement;
+    expect(editor.value).toBe("x".repeat(299) + "😀");
+  });
+
   it("shows the server's refusal and keeps the editor open", async () => {
     routes[`POST ${CHAT}/remember`] = () =>
       fail(422, "memory_secret", "This looks like a password or PIN.");
