@@ -1,7 +1,7 @@
 # Project Status — Agently
 
-**Current milestone:** Phase 5 in progress: Slices 5.1 (memory), 5.2 (tool registry contract) and 5.3 (first tools: calculator and current time, Gemini function calling) are done (2026-11-29). Retrieval uses PostgreSQL full-text search until pgvector is installed (ADR-0007)
-**Next smallest task:** Phase 5, Slice 5.4 — Approval workflow for sensitive tools
+**Current milestone:** Phase 5 in progress: Phase 5 is done: Slices 5.1 (memory), 5.2 (tool registry contract), 5.3 (first tools: calculator and current time, Gemini function calling) and 5.4 (approvals for sensitive tools) (2026-11-29). Retrieval uses PostgreSQL full-text search until pgvector is installed (ADR-0007)
+**Next smallest task:** Phase 6, Slice 6.4 — Automated CI (the owner asked for it next)
 
 ## Must fix before any deployment
 
@@ -812,3 +812,57 @@ Real check: `backend/scripts/knowledge_check.py` against a temporary server with
   - Real function calling was checked with one model, `gemini-3.5-flash-lite`, on the free tier.
 - **Commit / push:** commits on `slice-5.3` plus this status update, merged into `main` and pushed; branch `slice-5.3` deleted.
 - **Next smallest task:** Slice 5.4 — Approval workflow for sensitive tools
+
+### Slice 5.4 — Approval workflow for sensitive tools
+- **Date:** 2026-11-29
+- **What changed:** A sensitive tool never acts without the approval of the person who owns the conversation.
+  - **Pausing.** A reply that asks for an enabled sensitive tool with valid arguments pauses the answer. Nothing in that reply runs, and low-risk calls in it are skipped (`tool_skipped`). What the model wrote so far stays on screen. The execution waits (`waiting_approval`) with what it needs to go on, and each sensitive call gets an approval: a plain-text summary of its arguments, a fingerprint of the exact validated arguments, and an expiry 10 minutes later (`TOOL_APPROVAL_MINUTES`). A proposal the tool can tell will not work gets its reason at once, without asking. The conversation takes no new message until the answer goes on (`answer_waiting_approval`).
+  - **Deciding.** Only the conversation's owner sees and decides a request (`GET …/approvals`, `POST …/approvals/{id}/decision`). Each request is decided once, and an expired one cannot be approved.
+  - **Continuing.** Once nothing is pending, `POST …/approvals/continue` streams the rest. Approved calls run exactly as approved (same tool, still enabled, same fingerprint), denied or expired ones get `approval_denied` or `approval_expired`, and the model is called once more with no tools to complete the same stored answer. A failed continuation waits again, keeping the results of approved calls so nothing runs twice. A waiting answer can be discarded (`POST …/approvals/discard`).
+  - **Chat.** Each request shows as a card (tool, summary as text, expiry, Approve, Deny). The last decision continues automatically, and "Continue the answer" and "Discard this answer" are offered. Answers list the outcome ("Approved: save memory note").
+  - **save_memory_note.** One production sensitive tool, `save_memory_note`, proposes a memory note and saves it only on approval, through the memory service (secret check, 30 × 300 caps, memory on or off). It is the only way the model can write memory (ADR-0008). Sensitive tools can now be enabled on agents. When it is offered, the prompt says the model may propose notes.
+  - Migration `0015` (`executions.paused`, status `waiting_approval`, `tool_approvals`). Contract: `docs/TOOL_REGISTRY.md`.
+- **Decisions (owner, 2026-11-29, autonomous-run brief):** Approve/Deny card with the tool name and a plain-text summary; only the conversation's owner approves; single use, 10-minute expiry; deny or expiry returns a structured refusal to the model; approvals recorded; isolation covers the new routes; a tests-only fake sensitive tool; `save_memory_note` with the secret check, caps and on/off, recorded in an ADR; at most 2 real Gemini calls.
+- **Assumptions (taken without the owner):**
+  - The calls. "At most 2 real Gemini calls: one approved save, one denied" was read as 2 model requests. One message asked for two notes; one was approved, the other denied, and the answer continued once.
+  - The pause. The answer pauses rather than ending, so each message keeps one answer. The continuation offers no tools, so an answer pauses at most once. Other calls in a reply that pauses are skipped.
+  - Expiry and decisions. Expiry is recorded lazily, when a request is next read, decided or continued: there is no background job. The record keeps who decided as the conversation's owner (`user_id`); no separate `decided_by` column.
+  - Discarding. Added after review, so a waiting answer can never block a conversation for good.
+- **Plan:** `docs/plans/2026-11-29-2130-feat-tool-approvals-plan.md` (no document review, as asked).
+- **Files/modules affected:** `backend/app/modules/runtime/{approvals (new),service,router,models,prompt}.py`, `backend/app/modules/tools/{memory_tool (new),registry,validation,models}.py`, `backend/app/modules/memory/service.py`, `backend/app/modules/agents/schemas.py`, `backend/app/core/config.py`, `backend/app/models.py`, `backend/migrations/versions/0015_tool_approvals.py`, `backend/scripts/approvals_check.py` (new), `backend/tests/` (new `test_runtime_approvals.py`, `test_approvals_check_script.py`; changes to `tool_helpers.py`, `test_tenant_isolation.py`, `test_tool_calls_schema.py`, `test_migrations.py`, `test_tools_api.py`, `test_tools_registry.py`, `test_builtin_tools.py`, `test_runtime_tools.py`), `frontend/src/features/chat/{ChatView,stream,types}`, `frontend/src/features/chat/chat.test.tsx`, `docs/manual-checks/approvals-browser-check.js` (new), `docs/decisions/ADR-0008-model-memory-writes-need-approval.md` (new), `docs/TOOL_REGISTRY.md`, `docs/DATABASE_DESIGN.md`, `.gstack/pregate.json`
+- **Tests run / results:**
+
+| Check | Result | Command | Notes |
+|---|---|---|---|
+| Backend tests with real DB | PASS | every backend test file, one per process (53 files), then the six isolation parts, one per process | Run by hand after the review fixes, as for Slice 5.3: a background `/verify` had been stopped by Claude Code for low memory, so `/verify`'s own line is missing for this slice |
+| Frontend | PASS (290), lint, typecheck and build clean | `npx vitest run`, `npm run lint`, `npm run typecheck`, `npm run build` | |
+| Backend lint/format | PASS | `ruff check .`, `ruff format --check .` | |
+| Migration | PASS | migration tests (`alembic check` included); dev DB at `0015` | Approvals go with the conversation and the membership |
+| Break one guard | PASS, 12 of 12 caught | a script that removes one guard, runs its tests, restores it | Sensitive needs approval, decision read again under its lock, decided once, expiry at decision, nothing pending before continuing, approved arguments match the fingerprint, denied never runs, other calls skipped, approved results kept for a retry, a waiting answer holds the conversation, memory proposal checked before asking, chat waits only for a waiting answer |
+| Browser | PASS (21 checks) | `docs/manual-checks/approvals-browser-check.js` against the dev servers, backend with `MODEL_PROVIDER=mock` | Enabling the tool says each use waits for approval. The card shows the note as text and the message box waits. Approve saves the note and continues, and Deny saves nothing. 4 screen sizes and dark mode without accessibility violations or horizontal scroll. Servers stopped afterwards |
+| Real provider | PASS, 2 calls, $0.000580 at the configured prices (free tier: nothing billed) | `scripts/approvals_check.py --send` against a temporary `MODEL_PROVIDER=gemini` server | Gemini asked for two notes in one reply ("I prefer metric units", "My favourite bread is rye"). The first was approved and the second denied. After continuing, only "I prefer metric units" was saved. Server log: 22 lines, no warnings, no key, no message text |
+
+- **Review:** one independent Claude reviewer, reading only. Its checks found that only the owner can list, decide and continue; there is no double run and arguments are exact; the lock order is consistent; private text is cleared; and the existing runtime is unchanged.
+  - **P1, fixed:**
+    - Two decisions at the same moment could both apply (a stale read); a decision now reads the approval again under its lock, with a test.
+    - A failed continuation released its slot twice.
+    - The chat stayed blocked after a failed continuation: approvals now say whether their answer waits.
+  - **P2, fixed:**
+    - The text shown before the pause disappeared from the chat; it is now kept and continued.
+    - A failed continuation lost that text; it now waits again with it.
+    - The knowledge mode could change across a pause; it is now kept.
+    - A waiting answer could block forever; it can now be discarded.
+    - `save_memory_note` could time out while still saving; it now waits longer than the agent lock and stops when cancelled.
+    - Prechecks and pausing were unguarded against errors.
+    - Missing tests for the above were added.
+  - **P3, fixed:** citations dropped before a pause were not counted, and cards could repeat under another message.
+  - **P3, not fixed (recorded):**
+    - Earlier low-risk tool results in the same answer are not given back to the model when it continues; only its text and the paused reply are.
+    - An approved call still runs if the answer is continued long after the decision.
+    - Outside production the fingerprint key is random per process, so a restart between pausing and continuing turns approved calls into `tool_failed`.
+    - The buttons use `aria-disabled` and focus is not moved after a decision.
+- **Known limitations:**
+  - In the real check, Gemini answered the continued answer in French although the message was in English. The prompt still says to answer in the person's language. It was not investigated further, to stay within the 2 calls.
+  - Approvals are decided only by the conversation's owner; editing a proposal before approving is not possible (deny and ask again).
+- **Commit / push:** commits on `slice-5.4` plus this status update, merged into `main` and pushed; branch `slice-5.4` deleted.
+- **Next smallest task:** Phase 5 exit gate, then Phase 6 (Slice 6.4, automated CI, as the owner asked)
