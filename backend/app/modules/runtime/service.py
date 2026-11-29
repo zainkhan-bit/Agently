@@ -172,12 +172,17 @@ class Run:
         messages = list(self.prompt)
         offered = self.tools
         deadline = self._started + settings.provider_timeout_seconds
+        reserve = settings.runtime_tool_answer_reserve_seconds
         completion: Completion | None = None
         failure: AppError | None = None
         try:
             while True:  # one model call per round; tool calls make another round
                 # The whole answer shares one deadline once tools are involved.
                 seconds = deadline - time.monotonic() if self.tools else None
+                if offered and seconds - reserve <= 0:
+                    offered = ()  # only time for the final answer is left
+                elif offered:
+                    seconds -= reserve  # a round that may ask for tools leaves room for the answer
                 if seconds is not None and seconds <= 0:
                     failure = ProviderTimeoutError()
                     break
@@ -275,10 +280,9 @@ class Run:
                 outcome_code = validation.LIMIT_REACHED
             elif ended:
                 outcome_code = validation.SKIPPED
+            elif not self._still_allowed():
+                outcome_code = validation.FAILED  # not known to be allowed: nothing runs
             else:
-                failure = self._interrupted()
-                if failure is not None:
-                    raise failure
                 checked = validation.check_call(call, self.enabled, tools)
                 if isinstance(checked, validation.Refused):
                     outcome_code = checked.code
@@ -292,13 +296,43 @@ class Run:
                     else:
                         self.calls_left -= 1
                         output, outcome_code = self._run(
-                            checked.tool, checked.arguments, seconds, deadline, started, payload
+                            checked.tool,
+                            checked.arguments,
+                            seconds,
+                            deadline,
+                            started,
+                            arguments,
+                            payload,
                         )
             self._record(name, outcome_code, started, arguments, payload)
             results.append(tool_result(str(call.id), name, output, outcome_code))
             ended = ended or outcome_code is not None
+        # A stop during the last tool must not start another model call.
+        failure = self._interrupted()
+        if failure is not None:
+            raise failure
         more = not ended and self.calls_left > 0 and deadline - time.monotonic() > reserve
         return results, more
+
+    def _still_allowed(self) -> bool:
+        """Before a tool runs: the run is still going and the person is still a member (leaving
+        deletes the run). Raises when stopped or gone. A failed read is a no, unlike for text."""
+        try:
+            row = self.db.execute(
+                select(Execution.status, Execution.stop_requested_at).where(
+                    Execution.id == self.execution_id
+                )
+            ).one_or_none()
+            self.db.commit()
+        except Exception as error:  # noqa: BLE001
+            self.db.rollback()
+            logger.warning("tool not run: run not checked (%s)", type(error).__name__)
+            return False
+        if row is None or row.status != RUNNING:
+            raise AnswerDiscardedError()
+        if row.stop_requested_at is not None:
+            raise AnswerStoppedError()
+        return True
 
     def _run(
         self,
@@ -307,6 +341,7 @@ class Run:
         seconds: float,
         deadline: float,
         started: float,
+        raw: str,
         payload: str,
     ) -> tuple[str | None, str | None]:
         context = ToolContext(
@@ -323,7 +358,7 @@ class Run:
                 tool, arguments, context, seconds, STOP_CHECK_SECONDS, self._interrupted
             )
         except AnswerStoppedError:
-            self._record(tool.name, "stopped", started, None, payload, records.CANCELLED)
+            self._record(tool.name, "stopped", started, raw, payload, records.CANCELLED)
             raise
         return outcome.output, outcome.code
 
@@ -933,7 +968,10 @@ def _well_formed(calls) -> bool:
     return (
         isinstance(calls, tuple)
         and len(calls) <= MAX_CALLS_PER_REPLY
-        and all(isinstance(call, ToolCall) and isinstance(call.id, str) for call in calls)
+        and all(
+            isinstance(call, ToolCall) and isinstance(call.id, str) and 0 < len(call.id) <= 64
+            for call in calls
+        )
         and len({call.id for call in calls}) == len(calls)
     )
 

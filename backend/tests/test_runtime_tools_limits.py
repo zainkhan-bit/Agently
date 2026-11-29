@@ -45,11 +45,62 @@ def test_a_slow_tool_is_stopped_and_the_answer_still_comes_within_the_deadline(
     assert [tools for _, tools in t.spy.calls][1] == ()
 
 
-def test_no_tool_runs_without_time_left_for_the_final_answer(t, db_session, configure) -> None:
+def test_no_tools_are_offered_without_time_left_for_the_final_answer(
+    t, db_session, configure
+) -> None:
     configure(provider_timeout_seconds=3, runtime_tool_answer_reserve_seconds=3)
+    content = answer(send(t, '[[tool:echo {"text": "a"}]]'))
+    assert t.tools.runs == [] and calls(db_session) == []
+    assert [tools for _, tools in t.spy.calls] == [()]
+    assert "Sample answer" in content
+
+
+def test_a_round_that_offers_tools_leaves_the_reserve_for_the_answer(t, configure) -> None:
+    configure(provider_timeout_seconds=5, runtime_tool_answer_reserve_seconds=2)
+    timeouts = []
+    real = t.spy.stream
+
+    def timed(messages, *, timeout_seconds, **limits):
+        timeouts.append(timeout_seconds)
+        return real(messages, timeout_seconds=timeout_seconds, **limits)
+
+    t.spy.stream = timed
     answer(send(t, '[[tool:echo {"text": "a"}]]'))
+    assert len(timeouts) == 2
+    assert timeouts[0] <= 3  # deadline 5 minus the reserve 2
+    assert 2 <= timeouts[1] <= 5  # the final answer keeps at least the reserve
+
+
+def test_a_stop_during_a_quick_last_tool_starts_no_further_model_call(
+    t, db_session, monkeypatch
+) -> None:
+    from sqlalchemy import update
+
+    real = registry.get_registry()["echo"]
+
+    def stop_meanwhile(context, values):
+        db_session.execute(update(Execution).values(stop_requested_at=clock.now()))
+        db_session.commit()
+        return real.handler(context, values)
+
+    quick = dataclasses.replace(real, handler=stop_meanwhile)
+    monkeypatch.setattr(registry, "_TOOLS", {**registry.get_registry(), "echo": quick})
+    response = send(t, '[[tool:echo {"text": "a"}]]')
+    assert response.json()["error"]["code"] == "answer_stopped"
+    assert len(t.spy.calls) == 1
+    assert calls(db_session) == [("echo", "succeeded", None)]
+
+
+def test_a_tool_does_not_run_when_the_run_cannot_be_checked(t, db_session, monkeypatch) -> None:
+    monkeypatch.setattr(service.Run, "_still_allowed", _unreadable)
+    content = answer(send(t, '[[tool:echo {"text": "a"}]]'))
     assert t.tools.runs == []
-    assert calls(db_session) == [("echo", "refused", "tool_limit_reached")]
+    assert calls(db_session) == [("echo", "failed", "tool_failed")]
+    assert 'code="tool_failed"' in content
+
+
+def _unreadable(self) -> bool:
+    return False
 
 
 def test_a_tool_answer_holds_one_slot_through_every_round(t, monkeypatch) -> None:

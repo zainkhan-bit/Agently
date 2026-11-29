@@ -51,9 +51,15 @@ def worst_case(
 
     Everything sent counts: the text, the tool calls asked for earlier and the tools offered.
     """
-    sent = sum(len(m.content.encode()) + TOKENS_PER_MESSAGE for m in messages)
+    sent = sum(
+        len(m.content.encode()) + len((m.tool_call_id or "").encode()) + TOKENS_PER_MESSAGE
+        for m in messages
+    )
     sent += sum(
-        len(call.name.encode()) + len(call.arguments.encode()) + TOKENS_PER_MESSAGE
+        len(call.id.encode())
+        + len(call.name.encode())
+        + len(call.arguments.encode())
+        + TOKENS_PER_MESSAGE
         for m in messages
         for call in m.tool_calls
     )
