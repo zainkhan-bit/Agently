@@ -11,7 +11,8 @@ never repeat what was typed.
 import math
 import re
 from datetime import timedelta
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from functools import cache
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -210,8 +211,14 @@ def _format(value: float) -> str:
     return format(value, ".12g")
 
 
+@cache
+def _known_zones() -> frozenset[str]:
+    return frozenset(available_timezones())
+
+
 def current_time(zone_name: str) -> str:
-    if not _ZONE.fullmatch(zone_name):
+    # Only names the time zone database lists are opened: no device or file names.
+    if not _ZONE.fullmatch(zone_name) or zone_name not in _known_zones():
         return "Error: unknown time zone"
     try:
         zone = ZoneInfo(zone_name)
@@ -237,8 +244,10 @@ TOOLS = (
     ToolSpec(
         name="calculator",
         description=(
-            "Calculates an arithmetic expression exactly. Use it for any arithmetic instead of "
-            "working it out yourself. Supports + - * / % ^, parentheses, sqrt, abs and round."
+            "Calculates an arithmetic expression. Use it for any arithmetic instead of working "
+            "it out yourself. Supports + - * / % ^, parentheses, sqrt, abs and round(x, digits). "
+            "Results have at most 12 significant digits; round() rounds halves to even; % keeps "
+            "the sign of the left number."
         ),
         arguments=Expression,
         risk=LOW,

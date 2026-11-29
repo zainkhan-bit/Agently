@@ -313,6 +313,10 @@ def _wait(call: _Call) -> Any:
                 raise
 
 
+# Ids this adapter makes up when Gemini sends none; those are not sent back.
+LOCAL_ID = "local_"
+
+
 def _contents(messages: Sequence[Message], *, native_tools: bool) -> list[dict[str, Any]]:
     """The conversation as Gemini turns. With tools offered, tool calls and results go as
     function parts, each call with its thought signature. Without, as plain text: no function
@@ -336,17 +340,20 @@ def _contents(messages: Sequence[Message], *, native_tools: bool) -> list[dict[s
             for call in m.tool_calls:
                 names[call.id] = call.name
                 if native_tools:
-                    part: dict[str, Any] = {
-                        "functionCall": {"name": call.name, "args": _arguments(call.arguments)}
-                    }
+                    function = {"name": call.name, "args": _arguments(call.arguments)}
+                    if not call.id.startswith(LOCAL_ID):
+                        function["id"] = call.id  # Gemini's own: it matches the response
+                    part: dict[str, Any] = {"functionCall": function}
                     if call.signature:
                         part["thoughtSignature"] = call.signature
                     parts.append(part)
                 else:
-                    parts.append({"text": f"(Asked to use the tool {call.name}.)"})
+                    parts.append({"text": "(Asked to use a tool.)"})
             add("model", parts or [{"text": ""}])
         elif native_tools:
             response = {"name": names.get(m.tool_call_id, ""), "response": {"result": m.content}}
+            if not m.tool_call_id.startswith(LOCAL_ID):
+                response["id"] = m.tool_call_id
             add("user", [{"functionResponse": response}])
         else:
             add("user", [{"text": m.content}])
@@ -403,7 +410,7 @@ def _function_calls(parts: list[Any], seen: int) -> list[ToolCall]:
         found = part["functionCall"]
         name, arguments = found.get("name"), found.get("args", {})
         signature = part.get("thoughtSignature")
-        call_id = found.get("id") or f"call_{seen + len(calls) + 1}"
+        call_id = found.get("id") or f"{LOCAL_ID}{seen + len(calls) + 1}"
         if not (
             isinstance(name, str)
             and isinstance(arguments, dict)

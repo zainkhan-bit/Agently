@@ -111,6 +111,17 @@ describe("tools", () => {
     expect(JSON.parse(sent("PATCH")[0][1]!.body as string)).not.toHaveProperty("tools");
   });
 
+  it("drops a tool that left the server when the choice changes", async () => {
+    routes[TOOLS] = toolList;
+    routes[`GET ${ONE}`] = () => Response.json({ ...agent, tools: ["retired_tool"] });
+    routes[`PATCH ${ONE}`] = () => Response.json(agent);
+    render(<EditAgent workspaceId="w1" agentId="a1" />);
+    fireEvent.click(await screen.findByLabelText("calculator"));
+    submit();
+    await waitFor(() => expect(sent("PATCH")).toHaveLength(1));
+    expect(JSON.parse(sent("PATCH")[0][1]!.body as string).tools).toEqual(["calculator"]);
+  });
+
   it("says so when the list cannot be loaded, and still saves other changes", async () => {
     routes[TOOLS] = () => fail(503, "busy", "Busy.");
     routes[`PATCH ${ONE}`] = () => Response.json(agent);

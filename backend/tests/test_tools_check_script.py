@@ -55,3 +55,19 @@ def test_without_send_nothing_is_sent(monkeypatch, capsys) -> None:
     monkeypatch.setattr(tools_check, "run", lambda *a: (_ for _ in ()).throw(AssertionError()))
     assert tools_check.main() == 0
     assert "Nothing was sent" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("cap", "fits"), [(None, False), (0, False), (1, True), (2, True), (3, False)]
+)
+def test_the_server_cap_must_keep_one_answer_within_the_allowance(cap, fits) -> None:
+    assert tools_check.cap_fits(cap, 3) is fits
+
+
+def test_send_is_refused_without_a_fitting_server_cap(monkeypatch, capsys) -> None:
+    monkeypatch.setattr("sys.argv", ["tools_check", "--send"])
+    monkeypatch.setattr(tools_check, "run", lambda *a: (_ for _ in ()).throw(AssertionError()))
+    assert tools_check.main() == 2
+    assert "Not sent" in capsys.readouterr().out
+    monkeypatch.setattr("sys.argv", ["tools_check", "--send", "--server-cap", "3"])
+    assert tools_check.main() == 2

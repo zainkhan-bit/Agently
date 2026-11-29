@@ -187,7 +187,7 @@ export function AgentForm(props: Props) {
         </p>
       </div>
       {props.workspaceId !== undefined && (
-        <fieldset className="flex flex-col gap-2">
+        <fieldset className="flex flex-col gap-2" aria-describedby="agent-tools-help">
           <legend className="font-medium">Tools</legend>
           <p id="agent-tools-help">
             The agent may use the tools you turn on here when they help with an answer. The
@@ -205,14 +205,16 @@ export function AgentForm(props: Props) {
           {toolList.kind === "ready" &&
             toolList.tools.map((tool) => {
               const id = `agent-tool-${tool.name}`;
-              const chosen = values.tools ?? [];
+              // A tool that has left the server is dropped once the choice changes.
+              const listed = new Set(toolList.tools.map(({ name }) => name));
+              const chosen = (values.tools ?? []).filter((name) => listed.has(name));
               return (
                 <div key={tool.name} className="flex flex-col gap-1">
                   <div className="flex items-center gap-2">
                     <input
                       id={id}
                       type="checkbox"
-                      checked={chosen.includes(tool.name)}
+                      checked={(values.tools ?? []).includes(tool.name)}
                       disabled={pending || locked}
                       aria-describedby={`${id}-help`}
                       onChange={(event) =>

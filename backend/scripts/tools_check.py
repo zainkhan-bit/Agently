@@ -5,7 +5,8 @@ so that a tool answer can never take more than 3 model calls:
 
     backend> set MODEL_PROVIDER=gemini & set TOOL_CALLS_PER_TURN=2 & ^
              .venv\\Scripts\\python -m uvicorn app.main:app --port 8020
-    backend> .venv\\Scripts\\python -m scripts.tools_check --base http://127.0.0.1:8020 --send
+    backend> .venv\\Scripts\\python -m scripts.tools_check --base http://127.0.0.1:8020 --send ^
+             --server-cap 2
 
 Two questions, each in a new conversation. The first goes to an agent with the calculator and the
 current time: it needs both tools, which the model can ask for in one reply (ask, then answer: 2
@@ -93,6 +94,11 @@ def ask(client: httpx.Client, chats: str, disclosure: str, content: str, budget:
     return answer
 
 
+def cap_fits(server_cap: int | None, max_calls: int) -> bool:
+    """A tool answer takes at most one call per tool round plus the final one."""
+    return server_cap is not None and 1 <= server_cap and server_cap + 1 <= max_calls
+
+
 def run(base: str, max_calls: int = MAX_CALLS) -> None:
     email = f"browser-check-tools-real-{int(time.time())}@example.com"
     client = httpx.Client(base_url=base, headers={"Origin": ORIGIN}, timeout=30)
@@ -158,7 +164,19 @@ def main() -> int:
         choices=range(MAX_CALLS + 1),
         help=f"what is left of the owner's allowance of {MAX_CALLS} calls",
     )
+    parser.add_argument(
+        "--server-cap",
+        type=int,
+        help="the server's TOOL_CALLS_PER_TURN: one tool answer can take that many calls plus one",
+    )
     arguments = parser.parse_args()
+    if arguments.send and not cap_fits(arguments.server_cap, arguments.max_calls):
+        print(
+            "Not sent: give --server-cap with the server's TOOL_CALLS_PER_TURN; "
+            f"it must be at most {arguments.max_calls - 1} so one answer stays within "
+            f"{arguments.max_calls} calls."
+        )
+        return 2
     if not arguments.send:
         print("Steps:", *STEPS, sep="\n  ")
         print("Nothing was sent. Add --send to run it against", arguments.base)

@@ -47,6 +47,7 @@ def test_arithmetic(expression, result) -> None:
         ("(-8) ^ 0.5", "the result is not a real number"),
         ("2 ^ 99999", "the exponent is too large"),
         ("10 ^ 999", "the result is too large"),
+        ("10 ^ 99 * 10 ^ 99", "the result is too large"),
         ("1e5", "not well formed"),
         ("__import__('os')", "only numbers"),
         ("os.system('x')", "only numbers"),
@@ -87,7 +88,7 @@ def test_the_tools_never_evaluate_code() -> None:
         if isinstance(node, ast.Import | ast.ImportFrom)
         for alias in (node.names if isinstance(node, ast.Import) else [ast.alias(node.module)])
     }
-    assert imported <= {"math", "re", "datetime", "zoneinfo", "pydantic", "app"}
+    assert imported <= {"math", "re", "datetime", "functools", "zoneinfo", "pydantic", "app"}
 
 
 def test_the_time_in_a_zone(monkeypatch) -> None:
@@ -102,6 +103,14 @@ def test_the_time_in_a_zone(monkeypatch) -> None:
 )
 def test_an_unknown_zone_gives_a_fixed_error(zone) -> None:
     assert current_time(zone) == "Error: unknown time zone"
+
+
+@pytest.mark.parametrize("zone", ["CON", "NUL", "AUX", "Factory2", "Europe/Atlantis"])
+def test_only_listed_zones_are_ever_opened(monkeypatch, zone) -> None:
+    opened = []
+    monkeypatch.setattr(builtin, "ZoneInfo", lambda name: opened.append(name))
+    assert current_time(zone) == "Error: unknown time zone"
+    assert opened == []
 
 
 def test_the_tools_use_no_network(monkeypatch) -> None:

@@ -569,20 +569,20 @@ def test_a_function_call_becomes_a_tool_call_with_its_signature() -> None:
     answer = complete_with(Server(body), MESSAGES, (CALC,))
     assert answer.text == "Let me add."
     assert [(c.id, c.name, c.arguments, c.signature) for c in answer.tool_calls] == [
-        ("call_1", "calculator", '{"expression":"2+2"}', SIGNATURE),
+        ("local_1", "calculator", '{"expression":"2+2"}', SIGNATURE),
         ("abc", "current_time", "{}", None),
     ]
     assert SIGNATURE not in repr(answer)
 
 
 def test_the_follow_up_sends_the_call_with_its_signature_and_the_result() -> None:
-    call = ToolCall("call_1", "calculator", '{"expression":"2+2"}', SIGNATURE)
-    other = ToolCall("call_2", "current_time", "{}")
+    call = ToolCall("local_1", "calculator", '{"expression":"2+2"}', SIGNATURE)
+    other = ToolCall("abc", "current_time", "{}")
     chat = [
         *MESSAGES,
         Message(Role.ASSISTANT, "Let me add.", tool_calls=(call, other)),
-        Message(Role.TOOL, "<tool_result>4</tool_result>", tool_call_id="call_1"),
-        Message(Role.TOOL, "<tool_result>now</tool_result>", tool_call_id="call_2"),
+        Message(Role.TOOL, "<tool_result>4</tool_result>", tool_call_id="local_1"),
+        Message(Role.TOOL, "<tool_result>now</tool_result>", tool_call_id="abc"),
     ]
     assert request_body(chat, (CALC,))["contents"] == [
         {"role": "user", "parts": [{"text": "SECRET-IN"}]},
@@ -594,7 +594,7 @@ def test_the_follow_up_sends_the_call_with_its_signature_and_the_result() -> Non
                     "functionCall": {"name": "calculator", "args": {"expression": "2+2"}},
                     "thoughtSignature": SIGNATURE,
                 },
-                {"functionCall": {"name": "current_time", "args": {}}},
+                {"functionCall": {"name": "current_time", "args": {}, "id": "abc"}},
             ],
         },
         {
@@ -610,6 +610,7 @@ def test_the_follow_up_sends_the_call_with_its_signature_and_the_result() -> Non
                     "functionResponse": {
                         "name": "current_time",
                         "response": {"result": "<tool_result>now</tool_result>"},
+                        "id": "abc",
                     }
                 },
             ],
@@ -628,7 +629,7 @@ def test_without_tools_offered_earlier_calls_and_results_go_as_text() -> None:
     assert "tools" not in body and SIGNATURE not in json.dumps(body)
     assert body["contents"] == [
         {"role": "user", "parts": [{"text": "SECRET-IN"}]},
-        {"role": "model", "parts": [{"text": "(Asked to use the tool calculator.)"}]},
+        {"role": "model", "parts": [{"text": "(Asked to use a tool.)"}]},
         {"role": "user", "parts": [{"text": "<tool_result>4</tool_result>"}]},
     ]
 
