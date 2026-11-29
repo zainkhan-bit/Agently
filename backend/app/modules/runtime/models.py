@@ -12,6 +12,7 @@ from sqlalchemy import (
     Integer,
     String,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -19,8 +20,10 @@ from app.core.model_mixins import UUIDPrimaryKeyMixin
 
 RUNNING, SUCCEEDED, FAILED = "running", "succeeded", "failed"
 CANCELLED, TIMED_OUT = "cancelled", "timed_out"
+# Paused: a sensitive tool waits for the person to approve or deny it. Not finished yet.
+WAITING = "waiting_approval"
 # The only list of status values: the check constraint below is built from it.
-STATUSES = (RUNNING, SUCCEEDED, FAILED, CANCELLED, TIMED_OUT)
+STATUSES = (RUNNING, SUCCEEDED, FAILED, CANCELLED, TIMED_OUT, WAITING)
 
 
 class Execution(UUIDPrimaryKeyMixin, Base):
@@ -56,7 +59,19 @@ class Execution(UUIDPrimaryKeyMixin, Base):
             f"(status = '{SUCCEEDED}') = (answer_sequence IS NOT NULL)", name="success_has_answer"
         ),
         CheckConstraint(
-            f"(status = '{RUNNING}') = (finished_at IS NULL)", name="finished_unless_running"
+            f"(status IN ('{RUNNING}', '{WAITING}')) = (finished_at IS NULL)",
+            name="finished_unless_running",
+        ),
+        # What a paused answer needs to go on, kept only while it waits.
+        CheckConstraint(
+            f"(status = '{WAITING}') = (paused IS NOT NULL)", name="paused_when_waiting"
+        ),
+        # One paused answer at a time.
+        Index(
+            "uq_executions_waiting",
+            "conversation_id",
+            unique=True,
+            postgresql_where=f"status = '{WAITING}'",
         ),
         # One answer at a time.
         Index(
@@ -98,3 +113,6 @@ class Execution(UUIDPrimaryKeyMixin, Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Someone asked to stop it. The run itself records the end, once its call has ended.
     stop_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # While waiting for approval: the text shown so far, the tokens used, and the paused reply's
+    # calls (ids, names, signatures). Private while it lasts; cleared when the answer goes on.
+    paused: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))

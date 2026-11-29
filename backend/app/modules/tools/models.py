@@ -7,7 +7,8 @@ membership (ADR-0005).
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, func
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
@@ -52,6 +53,57 @@ class ToolCallRecord(UUIDPrimaryKeyMixin, Base):
     duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     argument_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     argument_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+PENDING, APPROVED, DENIED, EXPIRED = "pending", "approved", "denied", "expired"
+APPROVAL_STATUSES = (PENDING, APPROVED, DENIED, EXPIRED)
+
+
+class ToolApproval(UUIDPrimaryKeyMixin, Base):
+    """A sensitive tool call waiting for, or decided by, the person who owns the conversation.
+
+    Bound to the exact validated arguments: the call that runs is the one stored here, checked
+    against its fingerprint. Arguments and summary are private and kept only while pending.
+    """
+
+    __tablename__ = "tool_approvals"
+    __table_args__ = (
+        CheckConstraint(
+            f"status IN ({', '.join(repr(status) for status in APPROVAL_STATUSES)})",
+            name="status_valid",
+        ),
+        # Pending keeps what it needs to run; a decided one keeps only the record.
+        CheckConstraint(
+            f"(status = '{PENDING}') = (arguments IS NOT NULL AND summary IS NOT NULL)",
+            name="private_while_pending",
+        ),
+        CheckConstraint(
+            f"(status IN ('{APPROVED}', '{DENIED}')) = (decided_at IS NOT NULL)",
+            name="decided_when_decided",
+        ),
+        CheckConstraint("argument_fingerprint ~ '^[0-9a-f]{64}$'", name="fingerprint_hex"),
+        Index("ix_tool_approvals_conversation_id_created_at", "conversation_id", "created_at"),
+    )
+
+    execution_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("executions.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    agent_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    agent_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    call_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    tool_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False)
+    arguments: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    summary: Mapped[str | None] = mapped_column(Text)
+    argument_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

@@ -34,6 +34,7 @@ APP_TABLES = {
     "memory_notes",
     "memory_settings",
     "tool_calls",
+    "tool_approvals",
 }
 
 

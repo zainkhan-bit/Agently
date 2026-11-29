@@ -4,12 +4,22 @@
 # ruff: noqa: F401, F811
 
 import uuid
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 
-from app.models import Agent, Conversation, Execution, Membership, ToolCallRecord, User
+from app.core import clock
+from app.models import (
+    Agent,
+    Conversation,
+    Execution,
+    Membership,
+    ToolApproval,
+    ToolCallRecord,
+    User,
+)
 from tests.test_agents_api import create, s
 from tests.test_conversations import c, start
 from tests.test_runtime import send
@@ -96,3 +106,78 @@ def test_records_go_with_what_they_belong_to(answered, db_session, remove) -> No
     db_session.execute(remove(answered))
     db_session.commit()
     assert tool_records(db_session) == 0
+
+
+def approval(session, execution: Execution, **changes) -> ToolApproval:
+    values = {
+        "execution_id": execution.id,
+        "conversation_id": execution.conversation_id,
+        "workspace_id": uuid.uuid4(),
+        "user_id": uuid.uuid4(),
+        "agent_id": execution.agent_id,
+        "agent_version": execution.agent_version,
+        "call_id": "call_1",
+        "tool_name": "save_memory_note",
+        "status": "pending",
+        "arguments": {"text": "x"},
+        "summary": "x",
+        "argument_fingerprint": "b" * 64,
+        "expires_at": clock.now() + timedelta(minutes=10),
+    }
+    row = ToolApproval(**(values | changes))
+    session.add(row)
+    session.flush()
+    return row
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"arguments": None},
+        {"summary": None},
+        {"status": "approved", "arguments": None, "summary": None},
+        {"status": "denied", "decided_at": clock.now()},
+        {"status": "expired", "arguments": None, "summary": None, "decided_at": clock.now()},
+        {"status": "maybe"},
+    ],
+)
+def test_the_database_refuses_inconsistent_approvals(answered, db_session, changes) -> None:
+    with pytest.raises(IntegrityError):
+        approval(db_session, answered.execution, **changes)
+
+
+def test_a_decided_approval_keeps_only_its_record(answered, db_session) -> None:
+    row = approval(
+        db_session,
+        answered.execution,
+        status="approved",
+        arguments=None,
+        summary=None,
+        decided_at=clock.now(),
+    )
+    assert row.id is not None
+
+
+def test_a_waiting_answer_must_keep_what_it_needs_and_stay_unfinished(answered, db_session) -> None:
+    with pytest.raises(IntegrityError):
+        db_session.execute(
+            text("UPDATE executions SET status = 'waiting_approval', answer_sequence = NULL")
+        )
+    db_session.rollback()
+
+
+@pytest.mark.parametrize(
+    "remove",
+    [
+        lambda c: delete(Conversation).where(Conversation.id == c.chat_id),
+        lambda c: delete(Membership).where(Membership.user_id == uuid.UUID(c.member_id)),
+    ],
+    ids=["conversation", "membership"],
+)
+def test_approvals_go_with_what_they_belong_to(answered, db_session, remove) -> None:
+    approval(db_session, answered.execution)
+    db_session.commit()
+    db_session.execute(remove(answered))
+    db_session.commit()
+    db_session.rollback()
+    assert db_session.scalar(select(func.count()).select_from(ToolApproval)) == 0
