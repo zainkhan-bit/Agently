@@ -431,7 +431,9 @@ def test_the_worker_process_knows_every_table(tmp_path) -> None:
 
 def test_the_child_is_stopped_when_it_takes_too_much_memory(tmp_path) -> None:
     path = tmp_path / "x"
-    path.write_bytes(TEXT)
+    # Below the text limit, but reading it needs new memory: on Linux a small file can be read
+    # in memory the process already has, and the limit would never be reached.
+    path.write_bytes(TEXT * (1_500_000 // len(TEXT)))
     done = subprocess.run(  # noqa: S603 - our own interpreter and arguments
         processing.command("txt", path),
         cwd=processing.BACKEND_DIR,
@@ -441,8 +443,7 @@ def test_the_child_is_stopped_when_it_takes_too_much_memory(tmp_path) -> None:
         env={**os.environ, "AGENTLY_EXTRACT_MEMORY_MB": "1"},
     )
     assert b"Petal" not in done.stdout and b"Petal" not in done.stderr
-    if sys.platform == "win32":
-        assert done.stdout == b'{"error": "text_too_long"}'
+    assert done.stdout == b'{"error": "text_too_long"}'
 
 
 def test_a_failing_sweep_does_not_stop_the_worker(monkeypatch) -> None:

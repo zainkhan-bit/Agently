@@ -71,7 +71,7 @@ def main() -> int:
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
     logger.info("worker started")
-    swept = 0.0
+    swept = float("-inf")  # sweep at once: the monotonic clock may start near zero
     while not stopping:
         try:
             if time.monotonic() - swept > SWEEP_EVERY_SECONDS:
