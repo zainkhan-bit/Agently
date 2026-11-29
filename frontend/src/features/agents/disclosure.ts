@@ -15,7 +15,14 @@ const SUBJECTS = {
   chat: "Your messages, the conversation so far and the agent's instructions are",
   chatKnowledge:
     "Your messages, the conversation so far, the agent's instructions and excerpts of its documents are",
-  knowledge: "When people chat with this agent, excerpts of these documents are",
+  knowledge:
+    "When people chat with this agent, excerpts of these documents are",
+  memory:
+    "Your notes are sent with every message you send to this agent. They are",
+  chatMemory:
+    "Your messages, the conversation so far, the agent's instructions and your memory notes are",
+  chatKnowledgeMemory:
+    "Your messages, the conversation so far, the agent's instructions, your memory notes and excerpts of its documents are",
 } as const;
 
 export const isDisclosure = (value: unknown): value is Disclosure =>

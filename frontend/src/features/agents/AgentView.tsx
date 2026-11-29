@@ -13,14 +13,23 @@ import { usePageRouter } from "@/lib/usePageRouter";
 
 import { AgentMissing } from "./AgentMissing";
 import { changeFailure } from "./failure";
-import { agentPath, agentsPath, chatsPath, knowledgePath, versionsPath } from "./paths";
+import {
+  agentPath,
+  agentsPath,
+  chatsPath,
+  knowledgePath,
+  memoryPath,
+  versionsPath,
+} from "./paths";
 import { type Agent, type AgentStatus, STATUS_LABEL } from "./types";
 import { useAgent } from "./useAgent";
 
 const STATUS_TEXT: Record<AgentStatus, string> = {
   active: "People can chat with it.",
-  paused: "A paused agent cannot answer until it is resumed. Conversations with it are kept.",
-  archived: "An archived agent cannot run or be edited. Restoring it makes it paused.",
+  paused:
+    "A paused agent cannot answer until it is resumed. Conversations with it are kept.",
+  archived:
+    "An archived agent cannot run or be edited. Restoring it makes it paused.",
 };
 
 type StatusAction = "pause" | "resume" | "archive" | "restore";
@@ -36,24 +45,38 @@ const focusContent = () => document.getElementById("content")?.focus();
 
 type Place = "actions" | "delete";
 
-export function AgentView({ workspaceId, agentId }: { workspaceId: string; agentId: string }) {
+export function AgentView({
+  workspaceId,
+  agentId,
+}: {
+  workspaceId: string;
+  agentId: string;
+}) {
   const router = usePageRouter();
   const { state, load, refresh, setAgent } = useAgent(workspaceId, agentId);
   const [typedName, setTypedName] = useState("");
-  const [error, setError] = useState<{ text: string; place: Place } | null>(null);
+  const [error, setError] = useState<{ text: string; place: Place } | null>(
+    null,
+  );
   const [done, setDone] = useState("");
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
 
   if (state.kind === "loading") return <p role="status">Loading agent…</p>;
   if (state.kind === "workspace missing") return <WorkspaceMissing />;
-  if (state.kind === "missing") return <AgentMissing workspaceId={workspaceId} />;
-  if (state.kind === "error") return <ErrorRetry message={state.message} onRetry={load} />;
+  if (state.kind === "missing")
+    return <AgentMissing workspaceId={workspaceId} />;
+  if (state.kind === "error")
+    return <ErrorRetry message={state.message} onRetry={load} />;
 
   const { agent, role } = state;
   const path = agentPath(workspaceId, agent.id);
 
-  async function change(place: Place, check: string, request: () => Promise<void>) {
+  async function change(
+    place: Place,
+    check: string,
+    request: () => Promise<void>,
+  ) {
     if (inFlight.current) return;
     inFlight.current = true;
     setPending(true);
@@ -121,7 +144,8 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
         {agent.name}
       </PageHeading>
       <p>
-        <strong>Status: {STATUS_LABEL[agent.status]}.</strong> {STATUS_TEXT[agent.status]}
+        <strong>Status: {STATUS_LABEL[agent.status]}.</strong>{" "}
+        {STATUS_TEXT[agent.status]}
       </p>
       <Link
         href={chatsPath(workspaceId, agent.id)}
@@ -140,7 +164,20 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
         </Link>
         : the documents this agent answers from.
       </p>
-      <section aria-labelledby="actions-heading" className="flex flex-col gap-4">
+      <p>
+        <Link
+          href={memoryPath(workspaceId, agent.id)}
+          onClick={focusContentOnFollow}
+          className="underline"
+        >
+          Your memory
+        </Link>
+        : notes about you that this agent keeps in mind. Only you see them.
+      </p>
+      <section
+        aria-labelledby="actions-heading"
+        className="flex flex-col gap-4"
+      >
         <h2 id="actions-heading" className="font-semibold">
           Actions
         </h2>
@@ -159,13 +196,17 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
           >
             Duplicate
           </button>
-          {!archived && statusButton("run", agent.status === "active" ? "pause" : "resume")}
+          {!archived &&
+            statusButton("run", agent.status === "active" ? "pause" : "resume")}
           {statusButton("archive", archived ? "restore" : "archive")}
         </div>
         <p role="status">{pending ? "Working…" : done}</p>
         {error?.place === "actions" && <p role="alert">{error.text}</p>}
       </section>
-      <section aria-labelledby="configuration-heading" className="flex flex-col gap-4">
+      <section
+        aria-labelledby="configuration-heading"
+        className="flex flex-col gap-4"
+      >
         <h2 id="configuration-heading" className="font-semibold">
           Configuration
         </h2>
@@ -180,23 +221,29 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
           </Link>
         </p>
         <dl className="flex flex-col gap-4">
-          {(["purpose", "description", "instructions"] as const).map((field) => (
-            <div key={field}>
-              <dt className="font-medium capitalize">{field}</dt>
-              <dd className={textClass}>{agent[field] ?? "Not set"}</dd>
-            </div>
-          ))}
+          {(["purpose", "description", "instructions"] as const).map(
+            (field) => (
+              <div key={field}>
+                <dt className="font-medium capitalize">{field}</dt>
+                <dd className={textClass}>{agent[field] ?? "Not set"}</dd>
+              </div>
+            ),
+          )}
         </dl>
       </section>
       {canDelete && (
-        <section aria-labelledby="delete-heading" className="flex flex-col gap-4">
+        <section
+          aria-labelledby="delete-heading"
+          className="flex flex-col gap-4"
+        >
           <h2 id="delete-heading" className="font-semibold">
             Delete agent
           </h2>
           <p>
-            This permanently deletes the agent, every saved version of its configuration, and
-            everyone&apos;s conversations with it. Conversations are private: you cannot see what
-            you would delete. Type the agent name to confirm.
+            This permanently deletes the agent, every saved version of its
+            configuration, and everyone&apos;s conversations with it.
+            Conversations are private: you cannot see what you would delete.
+            Type the agent name to confirm.
           </p>
           <label className="flex flex-col gap-1">
             Agent name

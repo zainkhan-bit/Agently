@@ -77,7 +77,7 @@ export async function apiFetch<T>(
 
 /** Send JSON. The session cookie is HttpOnly: the browser sends it, scripts never see it. */
 export function apiSend<T>(
-  method: "POST" | "PATCH",
+  method: "POST" | "PATCH" | "PUT",
   path: string,
   body?: unknown,
 ): Promise<{ status: number; data: T }> {
