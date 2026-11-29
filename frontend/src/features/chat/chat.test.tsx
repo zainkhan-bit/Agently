@@ -767,16 +767,13 @@ describe("memory in chat", () => {
 
   it("offers to delete the notes saved from this conversation, unchecked", async () => {
     routes[`GET ${MEMORY}`] = memoryOf(true, "c1", "c1", "other", null);
-    const urls: string[] = [];
     routes[`DELETE ${CHAT}`] = () => new Response(null, { status: 204 });
     view();
-    const box = await screen.findByLabelText(
-      "Also delete the 2 notes saved from this conversation",
-    );
+    const box = await screen.findByLabelText("Also delete the 2 notes saved from this conversation");
     expect(box).not.toBeChecked();
     fireEvent.click(button("Delete permanently"));
     await waitFor(() => expect(router.replace).toHaveBeenCalled());
-    urls.push(...fetchMock.mock.calls.filter(([, i]) => i?.method === "DELETE").map(([u]) => u));
+    const urls = fetchMock.mock.calls.filter(([, i]) => i?.method === "DELETE").map(([u]) => u);
     expect(urls).toEqual([CHAT]);
   });
 
