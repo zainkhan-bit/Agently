@@ -9,6 +9,7 @@ from app.modules.knowledge.models import KnowledgeChunk, KnowledgeSource
 from app.modules.memory.models import MemoryNote, MemorySetting
 from app.modules.providers.tables import ProviderSpend
 from app.modules.runtime.models import Execution
+from app.modules.tools.models import ToolCallRecord
 from app.modules.workspaces.models import Membership, Workspace
 
 __all__ = [
@@ -27,6 +28,7 @@ __all__ = [
     "MessageSource",
     "ProviderSpend",
     "StoredMessage",
+    "ToolCallRecord",
     "User",
     "UserSession",
     "Workspace",

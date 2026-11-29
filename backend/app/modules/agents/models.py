@@ -3,6 +3,7 @@
 import uuid
 
 from sqlalchemy import (
+    ARRAY,
     Boolean,
     CheckConstraint,
     ForeignKey,
@@ -60,6 +61,7 @@ class AgentVersion(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
             name="fk_agent_versions_agent_id_restored_from_agent_versions",
         ),
         CheckConstraint("restored_from < number", name="restored_from_earlier"),
+        CheckConstraint("cardinality(tools) <= 10", name="tools_ceiling"),
     )
 
     agent_id: Mapped[uuid.UUID] = mapped_column(
@@ -76,6 +78,11 @@ class AgentVersion(UUIDPrimaryKeyMixin, CreatedAtMixin, Base):
     model: Mapped[str | None] = mapped_column(String(100))
     general_answers: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
+    )
+    # Registry tools a member enabled, sorted. The model may ask for these only, and asking is
+    # checked again on every call: a tool removed or made sensitive since then does not run.
+    tools: Mapped[list[str]] = mapped_column(
+        ARRAY(String(64)), nullable=False, default=list, server_default="{}"
     )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), index=True

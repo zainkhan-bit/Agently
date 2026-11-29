@@ -33,6 +33,7 @@ APP_TABLES = {
     "message_sources",
     "memory_notes",
     "memory_settings",
+    "tool_calls",
 }
 
 
