@@ -1,11 +1,13 @@
 import { ApiError, NetworkError } from "@/lib/api";
 
-import type { Answer, ChatMessage } from "./types";
+import type { Answer, Approval, ChatMessage } from "./types";
 
 export type StreamEvent =
   | { type: "message"; message: ChatMessage }
   | { type: "piece"; text: string }
   | { type: "done"; answer: Answer }
+  /** The answer paused: a sensitive tool waits for the person to approve or deny it. */
+  | { type: "approval"; message: ChatMessage; approvals: Approval[] }
   | { type: "error"; code: string; message: string };
 
 /** Thrown when the connection broke: the answer may or may not have been stored. */
@@ -32,6 +34,10 @@ export function parseEvents(buffer: string): { events: StreamEvent[]; rest: stri
     if (name === "message") events.push({ type: "message", message: value as ChatMessage });
     else if (name === "piece") events.push({ type: "piece", text: (value as { text: string }).text });
     else if (name === "done") events.push({ type: "done", answer: value as Answer });
+    else if (name === "approval") {
+      const { message, approvals } = value as { message: ChatMessage; approvals: Approval[] };
+      events.push({ type: "approval", message, approvals });
+    }
     else if (name === "error") {
       const { code, message } = value as { code: string; message: string };
       events.push({ type: "error", code, message });
@@ -51,13 +57,23 @@ export async function streamMessage(
   signal: AbortSignal,
   onEvent: (event: StreamEvent) => void,
 ): Promise<void> {
+  return streamEvents(path, body, signal, onEvent);
+}
+
+/** Like streamMessage, for any POST that answers with the same events, with or without a body. */
+export async function streamEvents(
+  path: string,
+  body: object | null,
+  signal: AbortSignal,
+  onEvent: (event: StreamEvent) => void,
+): Promise<void> {
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", Accept: "text/event-stream" },
-      body: JSON.stringify(body),
+      body: body === null ? undefined : JSON.stringify(body),
       signal,
     });
   } catch (error) {
@@ -91,7 +107,9 @@ export async function streamMessage(
       const { events, rest } = parseEvents(buffer);
       buffer = rest;
       for (const event of events) {
-        if (event.type === "done" || event.type === "error") finished = true;
+        if (event.type === "done" || event.type === "error" || event.type === "approval") {
+          finished = true;
+        }
         onEvent(event);
       }
     }

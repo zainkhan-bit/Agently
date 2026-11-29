@@ -116,6 +116,7 @@ beforeEach(() => {
       Response.json({ available: true, disclosure: "none" }),
     [`GET ${CHAT}/messages`]: page([]),
     [`GET ${SOURCES}`]: () => Response.json({ items: [], total: 0 }),
+    [`GET ${CHAT}/approvals`]: () => Response.json({ items: [] }),
   };
 });
 
@@ -535,6 +536,106 @@ describe("chat", () => {
     const stop = stopCalls()[0];
     expect(stop?.[1]?.keepalive).toBe(true);
     expect(JSON.parse(String(stop?.[1]?.body))).toEqual({ request_id: sentBody().request_id });
+  });
+});
+
+describe("approvals", () => {
+  const APPROVALS = `${CHAT}/approvals`;
+  const asked = (status: string, summary: string | null, answer: number | null = null) => ({
+    id: "p1",
+    tool_name: "save_memory_note",
+    status,
+    summary,
+    expires_at: "2026-11-26T10:10:00Z",
+    decided_at: status === "pending" ? null : "2026-11-26T10:01:00Z",
+    created_at: "2026-11-26T10:00:00Z",
+    message_sequence: 1,
+    answer_sequence: answer,
+  });
+  const question = message(1, "user", "Remember that I like rye.");
+  const reply = { ...message(2, "assistant", "Saved it."), tools_used: ["save_memory_note"] };
+
+  it("shows a paused answer's request with its summary, and blocks new messages", async () => {
+    const stream = live();
+    routes[`POST ${STREAM}`] = stream.response;
+    view();
+    await screen.findByLabelText("Message");
+    type("Remember that I like rye.");
+    fireEvent.click(button("Send"));
+    stream.push(event("message", question));
+    stream.push(event("piece", { text: "Using a tool." }));
+    stream.push(
+      event("approval", {
+        message: question,
+        approvals: [asked("pending", "Save this note to your memory: likes rye")],
+      }),
+    );
+    stream.end();
+    expect(
+      await screen.findByRole("heading", { name: "Helper asks to use save memory note" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Save this note to your memory: likes rye")).toBeInTheDocument();
+    expect(button("Approve")).toBeInTheDocument();
+    expect(button("Deny")).toBeInTheDocument();
+    expect(composer()).toBeDisabled();
+    expect(screen.getByText(/Approve or deny the agent's request above/)).toBeInTheDocument();
+  });
+
+  it("approving sends the decision, then streams the rest of the answer", async () => {
+    routes[`GET ${CHAT}/messages`] = page([question]);
+    routes[`GET ${APPROVALS}`] = () => Response.json({ items: [asked("pending", "likes rye")] });
+    routes[`POST ${APPROVALS}/p1/decision`] = () => Response.json(asked("approved", null));
+    const rest = live();
+    routes[`POST ${APPROVALS}/continue`] = rest.response;
+    view();
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([url]) => url.startsWith(`${APPROVALS}/continue`))).toBe(
+        true,
+      ),
+    );
+    const decision = fetchMock.mock.calls.find(([url]) => url === `${APPROVALS}/p1/decision`);
+    expect(JSON.parse(String(decision?.[1]?.body))).toEqual({ approve: true });
+    routes[`GET ${APPROVALS}`] = () => Response.json({ items: [asked("approved", null, 2)] });
+    rest.push(event("piece", { text: "Saved it." }));
+    rest.push(event("done", { message: question, answer: reply }));
+    rest.end();
+    expect(await screen.findByText("Approved: save memory note")).toBeInTheDocument();
+    expect(screen.getByText("Used save memory note")).toBeInTheDocument();
+    expect(composer()).not.toBeDisabled();
+  });
+
+  it("denying sends a denial", async () => {
+    routes[`GET ${CHAT}/messages`] = page([question]);
+    routes[`GET ${APPROVALS}`] = () => Response.json({ items: [asked("pending", "likes rye")] });
+    routes[`POST ${APPROVALS}/p1/decision`] = () => Response.json(asked("denied", null));
+    routes[`POST ${APPROVALS}/continue`] = () =>
+      new Response(event("done", { message: question, answer: message(2, "assistant", "OK.") }), {
+        headers: { "Content-Type": "text/event-stream" },
+      });
+    view();
+    fireEvent.click(await screen.findByRole("button", { name: "Deny" }));
+    await screen.findByText("OK.");
+    const decision = fetchMock.mock.calls.find(([url]) => url === `${APPROVALS}/p1/decision`);
+    expect(JSON.parse(String(decision?.[1]?.body))).toEqual({ approve: false });
+  });
+
+  it("offers to continue an answer whose request expired", async () => {
+    routes[`GET ${CHAT}/messages`] = page([question]);
+    routes[`GET ${APPROVALS}`] = () => Response.json({ items: [asked("expired", null)] });
+    view();
+    expect(await screen.findByText("Expired.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(button("Continue the answer")).toBeInTheDocument();
+  });
+
+  it("shows a summary as text, never as markup", async () => {
+    const evil = '<img src=x onerror="window.hit=1">rye';
+    routes[`GET ${CHAT}/messages`] = page([question]);
+    routes[`GET ${APPROVALS}`] = () => Response.json({ items: [asked("pending", evil)] });
+    const { container } = view();
+    expect(await screen.findByText(evil)).toBeInTheDocument();
+    expect(container.querySelector("img")).toBeNull();
   });
 });
 

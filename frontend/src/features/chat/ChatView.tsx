@@ -26,9 +26,9 @@ import { WorkspaceMissing } from "@/features/workspaces/WorkspaceMissing";
 import { ApiError, apiFetch, apiSend, errorMessage, NetworkError } from "@/lib/api";
 import { usePageRouter } from "@/lib/usePageRouter";
 
-import { StreamBrokenError, streamMessage } from "./stream";
+import { StreamBrokenError, streamEvents, streamMessage } from "./stream";
 import { formatTime } from "./time";
-import type { ChatMessage, MessagePage, Source } from "./types";
+import type { Approval, ChatMessage, MessagePage, Source } from "./types";
 
 const MAX_CHARACTERS = 8_000;
 const textClass = "break-words whitespace-pre-wrap";
@@ -67,6 +67,22 @@ function merge(messages: ChatMessage[], added: ChatMessage[]): ChatMessage[] {
   for (const message of added) byId.set(message.id, message);
   return [...byId.values()].sort((a, b) => a.sequence - b.sequence);
 }
+
+function mergeApprovals(approvals: Approval[], added: Approval[]): Approval[] {
+  const byId = new Map(approvals.map((approval) => [approval.id, approval]));
+  for (const approval of added) byId.set(approval.id, approval);
+  return [...byId.values()];
+}
+
+/** Whether it belongs to the answer that waits: that answer is not stored yet. */
+const waitingFor = (approval: Approval) => approval.answer_sequence === null;
+
+const DECIDED: Record<Approval["status"], string> = {
+  pending: "Waiting for your decision",
+  approved: "Approved",
+  denied: "Denied",
+  expired: "Expired",
+};
 
 /** What could make the last message worth repeating: it was the person's, and is unanswered. */
 function unanswered(messages: ChatMessage[]): ChatMessage | null {
@@ -121,6 +137,9 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
   const [rememberError, setRememberError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleteNotes, setDeleteNotes] = useState(false);
+  // Sensitive tool calls of this conversation: cards to decide, and what was decided.
+  const [approvals, setApprovals] = useState<Approval[]>([]);
+  const [deciding, setDeciding] = useState<string | null>(null);
 
   // A failed read only hides "Remember this" and the delete-notes option; the chat still works.
   useEffect(() => {
@@ -151,6 +170,22 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  /** A failed read only hides the cards; the server still refuses what is not allowed. */
+  const loadApprovals = useCallback(async () => {
+    try {
+      const { data } = await apiFetch<{ items: Approval[] }>(`${path}/approvals`, {
+        cache: "no-store",
+      });
+      setApprovals(data.items);
+    } catch {
+      // Keep what is shown.
+    }
+  }, [path]);
+
+  useEffect(() => {
+    void loadApprovals();
+  }, [loadApprovals]);
 
   /**
    * Tells the server too: a proxy may keep the connection open after the browser closed it.
@@ -214,8 +249,10 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
   const messages = history.messages;
   const running = pending !== null;
   const available = builder === "available" && disclosure !== null;
-  const canSend = agent.status === "active" && available;
-  const repeatable = pending === null ? unanswered(messages) : null;
+  const waiting = approvals.filter(waitingFor);
+  const canSend = agent.status === "active" && available && waiting.length === 0;
+  const repeatable = pending === null && waiting.length === 0 ? unanswered(messages) : null;
+  const undecided = waiting.some((approval) => approval.status === "pending");
 
   /** What the server says that may change what can be done next. */
   function react(error: ApiError) {
@@ -258,6 +295,7 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
     setOutcome(null);
     setPending({ requestId, content, phase: "sending", text: "", stored });
     let answered = false;
+    let waited = false;
     let failure: string | null = null;
     let refused: ApiError | null = null;
     try {
@@ -278,6 +316,10 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
           } else if (event.type === "done") {
             add([event.answer.message, event.answer.answer]);
             answered = true;
+          } else if (event.type === "approval") {
+            add([event.message]);
+            setApprovals((now) => mergeApprovals(now, event.approvals));
+            waited = true;
           } else {
             failure = event.message;
           }
@@ -301,12 +343,14 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
       controller.current = null;
     }
     if (abort.signal.aborted) return;
-    if (answered || refused || failure === null) {
+    if (answered || waited || refused || failure === null) {
       setPending(null);
       busy.current = false;
       answering.current = null;
     }
-    if (answered) {
+    if (waited) {
+      setOutcome({ text: "The agent asks for your approval before it goes on.", alert: false });
+    } else if (answered) {
       setAnswers((count) => count + 1);
       setOutcome({ text: "Answer complete.", alert: false });
     } else if (refused) {
@@ -318,6 +362,91 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
       composer.current?.focus();
     } else if (failure !== null) {
       await showWhatWasKept(requestId, content, { text: failure, alert: true });
+    }
+  }
+
+  async function decide(approval: Approval, approve: boolean) {
+    if (deciding !== null) return;
+    setDeciding(approval.id);
+    try {
+      const { data } = await apiSend<Approval>(
+        "POST",
+        `${path}/approvals/${encodeURIComponent(approval.id)}/decision`,
+        { approve },
+      );
+      const next = mergeApprovals(approvals, [data]);
+      setApprovals(next);
+      setOutcome({ text: approve ? "Approved." : "Denied.", alert: false });
+      // The last decision of an answer lets it go on.
+      if (!next.some((item) => waitingFor(item) && item.status === "pending")) {
+        void continueAnswer();
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) router.replace("/login");
+      else setOutcome({ text: errorMessage(error), alert: true });
+      void loadApprovals();
+    } finally {
+      setDeciding(null);
+    }
+  }
+
+  /** Streams the rest of the answer that waited, like a new answer, and stops the same way. */
+  async function continueAnswer() {
+    const question = messages.findLast((message) => message.role === "user");
+    if (busy.current || disclosure === null || !question?.request_id) return;
+    const requestId = question.request_id;
+    busy.current = true;
+    answering.current = requestId;
+    const abort = new AbortController();
+    controller.current = abort;
+    setOutcome(null);
+    setPending({ requestId, content: question.content, phase: "generating", text: "", stored: true });
+    let answered = false;
+    let failure: string | null = null;
+    try {
+      await streamEvents(
+        `${path}/approvals/continue?disclosure=${disclosure}`,
+        null,
+        abort.signal,
+        (event) => {
+          if (event.type === "piece") {
+            setPending((now) =>
+              now && now.requestId === requestId ? { ...now, text: now.text + event.text } : now,
+            );
+          } else if (event.type === "done") {
+            add([event.answer.message, event.answer.answer]);
+            answered = true;
+          } else if (event.type === "error") {
+            failure = event.message;
+          }
+        },
+      );
+    } catch (error) {
+      if (abort.signal.aborted) {
+        // Stopped: stopAnswer shows the outcome.
+      } else if (error instanceof ApiError && error.status === 401) {
+        router.replace("/login");
+      } else {
+        failure =
+          error instanceof StreamBrokenError || error instanceof NetworkError
+            ? new StreamBrokenError().message
+            : errorMessage(error);
+        if (error instanceof ApiError) react(error);
+      }
+    } finally {
+      controller.current = null;
+    }
+    if (abort.signal.aborted) return;
+    setPending(null);
+    busy.current = false;
+    answering.current = null;
+    void loadApprovals();
+    if (answered) {
+      setAnswers((count) => count + 1);
+      setOutcome({ text: "Answer complete.", alert: false });
+    } else {
+      await refreshLatest();
+      setOutcome({ text: failure ?? "The answer could not go on.", alert: true });
     }
   }
 
@@ -459,6 +588,10 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
             <Fragment key={message.id}>
               <MessageItem
                 message={message}
+                decided={approvals.filter(
+                  (approval) =>
+                    approval.answer_sequence === message.sequence && approval.status !== "pending",
+                )}
                 agentName={agent.name}
                 onRemember={
                   message.role === "user" && memory?.enabled && remembering === null
@@ -500,6 +633,62 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
                   </form>
                 </li>
               )}
+              {!pending &&
+                waiting.some((approval) => approval.message_sequence === message.sequence) && (
+                  <li className="flex flex-col gap-3">
+                    {waiting.map((approval) => (
+                      <section
+                        key={approval.id}
+                        aria-labelledby={`approval-${approval.id}`}
+                        className="flex flex-col gap-2 rounded-md border border-current p-3"
+                      >
+                        <h2 id={`approval-${approval.id}`} className="font-semibold">
+                          {agent.name} asks to use {toolLabel(approval.tool_name)}
+                        </h2>
+                        {approval.summary !== null && (
+                          <p className={textClass}>{approval.summary}</p>
+                        )}
+                        {approval.status === "pending" ? (
+                          <>
+                            <p className="text-sm">
+                              Nothing happens unless you approve. This request expires at{" "}
+                              {formatTime(approval.expires_at)}.
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                aria-disabled={deciding !== null}
+                                onClick={() => void decide(approval, true)}
+                                className={buttonClass}
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                aria-disabled={deciding !== null}
+                                onClick={() => void decide(approval, false)}
+                                className={buttonClass}
+                              >
+                                Deny
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          <p>{DECIDED[approval.status]}.</p>
+                        )}
+                      </section>
+                    ))}
+                    {!undecided && (
+                      <button
+                        type="button"
+                        onClick={() => void continueAnswer()}
+                        className={`self-start ${buttonClass}`}
+                      >
+                        Continue the answer
+                      </button>
+                    )}
+                  </li>
+                )}
             </Fragment>
           ))}
           {pending && !pending.stored && (
@@ -558,8 +747,9 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
           className="w-full rounded-md border border-current px-3 py-2"
         />
         <p id="chat-help" className="text-sm">
-          Enter sends, Shift+Enter starts a new line. At most {MAX_CHARACTERS.toLocaleString()}{" "}
-          characters.
+          {waiting.length > 0
+            ? "Approve or deny the agent's request above, or continue the answer, before writing again."
+            : `Enter sends, Shift+Enter starts a new line. At most ${MAX_CHARACTERS.toLocaleString()} characters.`}
         </p>
         <button
           type="submit"
@@ -598,9 +788,15 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
   );
 }
 
-type MessageProps = { message: ChatMessage; agentName: string; onRemember?: () => void };
+type MessageProps = {
+  message: ChatMessage;
+  agentName: string;
+  onRemember?: () => void;
+  /** Requests this answer made and their outcome. */
+  decided?: Approval[];
+};
 
-function MessageItem({ message, agentName, onRemember }: MessageProps) {
+function MessageItem({ message, agentName, onRemember, decided = [] }: MessageProps) {
   const mine = message.role === "user";
   return (
     <li className="flex flex-col gap-1">
@@ -618,6 +814,11 @@ function MessageItem({ message, agentName, onRemember }: MessageProps) {
       {!mine && (message.tools_used?.length ?? 0) > 0 && (
         <p className="text-sm">Used {message.tools_used!.map(toolLabel).join(", ")}</p>
       )}
+      {decided.map((approval) => (
+        <p key={approval.id} className="text-sm">
+          {DECIDED[approval.status]}: {toolLabel(approval.tool_name)}
+        </p>
+      ))}
       {onRemember && (
         <button type="button" onClick={onRemember} className="self-start text-sm underline">
           Remember this

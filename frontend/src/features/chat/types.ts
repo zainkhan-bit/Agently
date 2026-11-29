@@ -30,3 +30,20 @@ export type Conversation = {
 export type ConversationPage = { items: Conversation[]; total: number };
 
 export type Answer = { message: ChatMessage; answer: ChatMessage };
+
+/**
+ * A sensitive tool call waiting for, or decided by, the person. The summary was written from the
+ * model's arguments: render it as text only, never as HTML. It is set only while pending.
+ */
+export type Approval = {
+  id: string;
+  tool_name: string;
+  status: "pending" | "approved" | "denied" | "expired";
+  summary: string | null;
+  expires_at: string;
+  decided_at: string | null;
+  created_at: string;
+  /** The person's message whose answer asked for it, and that answer once stored. */
+  message_sequence: number;
+  answer_sequence: number | null;
+};
