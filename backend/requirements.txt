@@ -9,3 +9,5 @@ httpx==0.28.1
 argon2-cffi==25.1.0
 # Reads text from PDF files in the knowledge worker (pure Python, no dependencies)
 pypdf==7.2.0
+# Time zone data for the current_time tool (Windows and slim images have none of their own)
+tzdata==2026.6

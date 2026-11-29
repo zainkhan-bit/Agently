@@ -1,10 +1,19 @@
 # Tool Registry
 
-How agents use tools, and what stops them from using anything else. Built in Slice 5.2. The registry has no real tools yet; the first one comes in Slice 5.3, and approvals for sensitive tools come in Slice 5.4.
+How agents use tools, and what stops them from using anything else. The contract was built in Slice 5.2, the first tools, Gemini function calling, the editor and the chat line in Slice 5.3. Approvals for sensitive tools come in Slice 5.4.
 
 ## Where tools come from
 
-Tools are defined only in server code, in `backend/app/modules/tools/registry.py`, and read only through `get_registry()`. Nothing at runtime adds, removes or changes a tool: not the model, people, documents, agent configuration or generated drafts. The production registry is empty. Tests install made-up tools (`tests/tool_helpers.py`, fixture `fake_tools`).
+Tools are defined only in server code, in `backend/app/modules/tools/registry.py`, and read only through `get_registry()`. Nothing at runtime adds, removes or changes a tool: not the model, people, documents, agent configuration or generated drafts. The production registry holds the built-in tools of `backend/app/modules/tools/builtin.py`. Tests replace the whole registry with made-up tools (`tests/tool_helpers.py`, fixture `fake_tools`).
+
+## Built-in tools
+
+| Tool | What it does | Limits |
+|---|---|---|
+| `calculator` | Arithmetic on one expression: numbers, `+ - * / % ^` (also `**`), parentheses, unary signs, `sqrt`, `abs`, `round(x, digits)`. Read by a hand-written tokenizer and recursive-descent parser: nothing is evaluated as code, and only those three names exist | 200 characters, 100 tokens, nesting depth 20, exponents up to 1,000 in size, results up to 1e100. Whole results below 1e15 are shown without a decimal point, others with 12 significant digits |
+| `current_time` | The date, time, weekday and UTC offset in an IANA time zone (default `UTC`), from the server clock | Zone names must look like `Area/City` (letters, digits, `_`, `+`, `-`) and exist in the time zone database (`tzdata`) |
+
+Both are `low` risk, take at most 2 seconds, return at most 200 characters, and use no network, files or database. A bad expression or an unknown zone gives a short fixed error text as the tool's output (`Error: division by zero`), so the model can explain it; the call is recorded as succeeded.
 
 Each tool is a `ToolSpec`:
 
@@ -20,7 +29,7 @@ Each tool is a `ToolSpec`:
 
 ## Enabling tools
 
-An agent version stores the tools a member enabled (`agent_versions.tools`, sorted, at most 10, none by default). Members and owners set it with the agent's create and edit routes (`tools: [...]`). Only registry tools with risk `low` can be enabled, so sensitive tools cannot be enabled until approvals exist. The list is part of the versioned configuration: edits, rollback and duplicate carry it, and the version history shows `tools` as changed. Rolling back to a version that names a tool that no longer exists, or that became sensitive, is refused (`version_invalid`), as other outdated versions are; reading that version still works.
+An agent version stores the tools a member enabled (`agent_versions.tools`, sorted, at most 10, none by default). Members and owners set it with the agent's create and edit routes (`tools: [...]`), or in the Tools section of the agent editor (new and edit pages), which lists the registry with each tool's description. The editor sends `tools` only when the choice changed, so an unrelated edit never fails on a tool that has left the registry. The agent page lists the enabled tools. Only registry tools with risk `low` can be enabled, so sensitive tools cannot be enabled until approvals exist. The list is part of the versioned configuration: edits, rollback and duplicate carry it, and the version history shows `tools` as changed. Rolling back to a version that names a tool that no longer exists, or that became sensitive, is refused (`version_invalid`), as other outdated versions are; reading that version still works.
 
 `GET /api/workspaces/{workspace_id}/tools` lists the registry (name, description, risk) for members of that workspace.
 
@@ -64,12 +73,15 @@ The hourly allowance counts these rows: `TOOL_CALLS_PER_CONVERSATION_PER_HOUR` (
 
 ## Providers
 
-The provider contract carries tools in a provider-neutral form: `tools: Sequence[ToolDefinition]` on `complete`/`stream`, `Message.tool_calls` on assistant messages and `Role.TOOL` messages with `tool_call_id`. The mock asks for the tools typed in the person's message: each line holding `[[tool:<name> <json>]]` directives is one round, in order, and the `tool_loop` scenario asks again on every call. Gemini refuses any tool field before sending anything until Slice 5.3 translates tool calls for it.
+The provider contract carries tools in a provider-neutral form: `tools: Sequence[ToolDefinition]` on `complete`/`stream`, `Message.tool_calls` on assistant messages and `Role.TOOL` messages with `tool_call_id`. The mock asks for the tools typed in the person's message: each line holding `[[tool:<name> <json>]]` directives is one round, in order, and the `tool_loop` scenario asks again on every call. Gemini gets the offered tools as function declarations, with each schema reduced to the part Gemini accepts (`type`, `properties`, `required`, `description`, `enum`, `items`, lengths and bounds; the server checks the rest), and `toolConfig` `AUTO`. Its function calls become tool calls, each keeping its `thoughtSignature` in the opaque `ToolCall.signature`, which goes back with the call in the next request. Results go back as `functionResponse` parts, all results of one reply in one turn. With no tools offered (the final round), earlier calls and results go as plain text. A function call of a shape the adapter does not know is a provider error. The spending reservation counts signatures.
+
+## In the chat
+
+Every message response has `tools_used`: for an answer, the tools whose calls succeeded, once each, in order, read from the records of the execution that stored it. The chat shows it under the answer as plain text, for example "Used calculator, current time", live and in the history. Refused or failed calls are not listed.
 
 ## Not yet
 
-- Real tools, Gemini tool calls, a Tools section in the agent editor, and tool activity in chat: Slice 5.3.
 - Approvals for sensitive tools, bound to the exact arguments (the fingerprint prepares for this): Slice 5.4.
-- Duplicate-call control: Slice 5.3.
+- Duplicate-call control (the fingerprint prepares for it): not built yet.
 - Usage ledger rows for tool executions: Phase 6.
 - Never: arbitrary shell, code, database or filesystem execution.
