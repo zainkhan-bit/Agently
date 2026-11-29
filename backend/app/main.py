@@ -15,6 +15,7 @@ from app.modules.identity import router as identity
 from app.modules.knowledge import router as knowledge
 from app.modules.memory import router as memory
 from app.modules.runtime import router as runtime
+from app.modules.tools.registry import check_registry, get_registry
 from app.modules.workspaces import router as workspaces
 
 
@@ -23,6 +24,7 @@ def create_app() -> FastAPI:
     settings.check_production_safety()
     if settings.model_provider == "gemini":
         settings.check_gemini()
+    check_registry(get_registry())
     configure_logging(settings.log_level)
     app = FastAPI(
         title=f"{settings.brand_name} API",

@@ -21,8 +21,10 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.modules.tools import registry
 from tests import db_utils
 from tests.auth_helpers import advance, api, auth_app, configure, make_client  # noqa: F401
+from tests.tool_helpers import FakeTools
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 SKIP_REASON = "DATABASE_URL not set"
@@ -54,6 +56,14 @@ def no_network(monkeypatch) -> None:
 
     monkeypatch.setattr(socket.socket, "connect", connect)
     monkeypatch.setattr(socket, "getaddrinfo", lookup)
+
+
+@pytest.fixture
+def fake_tools(monkeypatch) -> FakeTools:
+    """Made-up tools in the registry for one test. The real registry is empty."""
+    tools = FakeTools()
+    monkeypatch.setattr(registry, "_TOOLS", tools.tools())
+    return tools
 
 
 def configured_database_url() -> str | None:
