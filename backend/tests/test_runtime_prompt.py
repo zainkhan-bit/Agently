@@ -292,7 +292,7 @@ def test_the_largest_memory_fits_with_long_instructions() -> None:
 
 
 def test_when_notes_make_it_too_long_the_error_names_the_notes() -> None:
-    """Quotes are escaped six bytes long, so 30 quote-heavy notes and a long message can overflow."""
+    """Quotes escape to six bytes, so 30 quote-heavy notes and a long message can overflow."""
     with pytest.raises(ContextTooLargeError) as caught:
         build_prompt(
             version(instructions="x" * 20_000),

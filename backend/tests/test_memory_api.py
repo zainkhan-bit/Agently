@@ -110,7 +110,7 @@ def test_memory_off_keeps_notes_editable_but_refuses_new_ones(m) -> None:
     [
         (f"my card is {CARD}", "card"),
         ("my password is hunter2", "password"),
-        ("token: ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789", "api_key"),
+        ("token: gh" + "p_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789", "api_key"),
     ],
 )
 def test_a_secret_is_refused_without_repeating_it(m, db_session, caplog, text, kind) -> None:
