@@ -15,7 +15,14 @@ import { agentPath, agentsPath, describePath } from "./paths";
 import type { Agent } from "./types";
 import { useBuilder } from "./useBuilder";
 
-const EMPTY = { name: "", purpose: "", description: "", instructions: "", general_answers: false };
+const EMPTY = {
+  name: "",
+  purpose: "",
+  description: "",
+  instructions: "",
+  general_answers: false,
+  tools: [],
+};
 
 export function NewAgent({ workspaceId }: { workspaceId: string }) {
   const router = usePageRouter();
@@ -45,6 +52,7 @@ export function NewAgent({ workspaceId }: { workspaceId: string }) {
         submitLabel="Create agent"
         cancelHref={path}
         checkHint="look in My Agents before trying again."
+        workspaceId={workspaceId}
         onSave={async (values) => {
           const { data } = await apiPost<Agent>(path, values);
           clearUnsaved();

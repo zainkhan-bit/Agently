@@ -30,7 +30,16 @@ const agent = {
   description: null as string | null,
   instructions: "Be kind.",
   general_answers: false,
+  tools: [] as string[],
 };
+const TOOLS = "GET /api/workspaces/w1/tools";
+const toolList = () =>
+  Response.json({
+    items: [
+      { name: "calculator", description: "Calculates arithmetic.", risk: "low" },
+      { name: "current_time", description: "Gives the time.", risk: "low" },
+    ],
+  });
 const currentPage = `GET ${LIST}?archived=false&limit=100&offset=0`;
 let routes: Record<string, () => Response | Promise<Response>>;
 const fetchMock = vi.fn(async (url: string, init?: RequestInit) =>
@@ -57,6 +66,7 @@ beforeEach(() => {
     "GET /api/workspaces/w1": role("owner"),
     "GET /api/workspaces/w1/members": () => Response.json([]),
     "GET /api/workspaces/w1/agent-builder": () => Response.json({ available: false }),
+    [TOOLS]: () => Response.json({ items: [] }),
     [`GET ${ONE}`]: () => Response.json(agent),
     [currentPage]: () => Response.json({ items: [agent], total: 1 }),
   };
@@ -70,6 +80,65 @@ afterEach(() => {
   confirmMock.mockReset().mockReturnValue(true);
   router.replace.mockReset();
   router.push.mockReset();
+});
+
+describe("tools", () => {
+  it("shows the agent's tools and saves a changed choice on the agent", async () => {
+    routes[TOOLS] = toolList;
+    routes[`GET ${ONE}`] = () => Response.json({ ...agent, tools: ["calculator"] });
+    routes[`PATCH ${ONE}`] = () => Response.json({ ...agent, tools: ["current_time"] });
+    render(<EditAgent workspaceId="w1" agentId="a1" />);
+    const calculator = await screen.findByLabelText("calculator");
+    expect(calculator).toBeChecked();
+    expect(screen.getByLabelText("current time")).not.toBeChecked();
+    expect(screen.getByText("Calculates arithmetic.")).toBeInTheDocument();
+    fireEvent.click(calculator);
+    fireEvent.click(screen.getByLabelText("current time"));
+    submit();
+    await waitFor(() => expect(sent("PATCH")).toHaveLength(1));
+    expect(JSON.parse(sent("PATCH")[0][1]!.body as string).tools).toEqual(["current_time"]);
+  });
+
+  it("leaves the tools out of an edit that did not change them", async () => {
+    routes[TOOLS] = toolList;
+    routes[`GET ${ONE}`] = () => Response.json({ ...agent, tools: ["retired_tool"] });
+    routes[`PATCH ${ONE}`] = () => Response.json(agent);
+    render(<EditAgent workspaceId="w1" agentId="a1" />);
+    await screen.findByLabelText("calculator");
+    type(/Name/, "Renamed");
+    submit();
+    await waitFor(() => expect(sent("PATCH")).toHaveLength(1));
+    expect(JSON.parse(sent("PATCH")[0][1]!.body as string)).not.toHaveProperty("tools");
+  });
+
+  it("says so when the list cannot be loaded, and still saves other changes", async () => {
+    routes[TOOLS] = () => fail(503, "busy", "Busy.");
+    routes[`PATCH ${ONE}`] = () => Response.json(agent);
+    render(<EditAgent workspaceId="w1" agentId="a1" />);
+    expect(await screen.findByText(/tools could not be loaded/)).toBeInTheDocument();
+    type(/Name/, "Renamed");
+    submit();
+    await waitFor(() => expect(sent("PATCH")).toHaveLength(1));
+    expect(JSON.parse(sent("PATCH")[0][1]!.body as string)).not.toHaveProperty("tools");
+  });
+
+  it("creates an agent with the tools ticked", async () => {
+    routes[TOOLS] = toolList;
+    routes[`POST ${LIST}`] = () => Response.json({ ...agent, tools: ["calculator"] }, { status: 201 });
+    render(<NewAgent workspaceId="w1" />);
+    fireEvent.click(await screen.findByLabelText("calculator"));
+    type(/Name/, "Maths");
+    type(/Instructions/, "Help with sums.");
+    submit();
+    await waitFor(() => expect(sent("POST")).toHaveLength(1));
+    expect(JSON.parse(sent("POST")[0][1]!.body as string).tools).toEqual(["calculator"]);
+  });
+
+  it("lists the tools on the agent page", async () => {
+    routes[`GET ${ONE}`] = () => Response.json({ ...agent, tools: ["calculator", "current_time"] });
+    render(<AgentView workspaceId="w1" agentId="a1" />);
+    expect(await screen.findByText("calculator, current time")).toBeInTheDocument();
+  });
 });
 
 describe("plain text", () => {
@@ -351,6 +420,7 @@ describe("form", () => {
       description: "",
       instructions: "Be kind.",
       general_answers: false,
+      tools: [],
     });
     expect(confirmMock).not.toHaveBeenCalled();
   });

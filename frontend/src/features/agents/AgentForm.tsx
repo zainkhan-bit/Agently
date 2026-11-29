@@ -8,6 +8,7 @@ import { ApiError, fieldErrors } from "@/lib/api";
 import { useUnsavedChanges } from "@/lib/unsavedChanges";
 
 import { changeFailure } from "./failure";
+import { sameTools, toolLabel, useToolList } from "./tools";
 
 export type AgentFields = {
   name: string;
@@ -15,9 +16,11 @@ export type AgentFields = {
   description: string;
   instructions: string;
   general_answers: boolean;
+  /** Registry tools the agent may use. Absent means none. */
+  tools?: string[];
 };
 
-type Field = Exclude<keyof AgentFields, "general_answers">;
+type Field = Exclude<keyof AgentFields, "general_answers" | "tools">;
 
 /** The server's limits. It enforces them too. */
 const FIELDS: { field: Field; label: string; maximum: number; rows: number; required: boolean }[] =
@@ -67,11 +70,14 @@ type Props = {
   locked?: boolean;
   /** The page asks before leaving, and wants to know whether anything was edited. */
   onEdited?: (edited: boolean) => void;
+  /** Shows the Tools section, with the tools this workspace can enable. */
+  workspaceId?: string;
 };
 
 export function AgentForm(props: Props) {
   const { initial, submitLabel, cancelHref, checkHint, onSave, errorHelp, locked = false, onEdited } = props;
   const [values, setValues] = useState(initial);
+  const toolList = useToolList(props.workspaceId);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [failure, setFailure] = useState<unknown>(null);
   const [pending, setPending] = useState(false);
@@ -79,7 +85,8 @@ export function AgentForm(props: Props) {
   const form = useRef<HTMLFormElement>(null);
   const edited =
     FIELDS.some(({ field }) => values[field] !== initial[field]) ||
-    values.general_answers !== initial.general_answers;
+    values.general_answers !== initial.general_answers ||
+    !sameTools(values.tools ?? [], initial.tools ?? []);
   useUnsavedChanges(edited, !onEdited);
   useEffect(() => onEdited?.(edited), [edited, onEdited]);
 
@@ -179,6 +186,55 @@ export function AgentForm(props: Props) {
           the documents. Agents without documents are not affected.
         </p>
       </div>
+      {props.workspaceId !== undefined && (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="font-medium">Tools</legend>
+          <p id="agent-tools-help">
+            The agent may use the tools you turn on here when they help with an answer. The
+            server checks every use, and the chat shows which tools an answer used.
+          </p>
+          {toolList.kind === "loading" && <p role="status">Loading tools…</p>}
+          {toolList.kind === "error" && (
+            <p role="alert">
+              The tools could not be loaded. Saving keeps the agent&apos;s tools as they are.
+            </p>
+          )}
+          {toolList.kind === "ready" && toolList.tools.length === 0 && (
+            <p>No tools are available yet.</p>
+          )}
+          {toolList.kind === "ready" &&
+            toolList.tools.map((tool) => {
+              const id = `agent-tool-${tool.name}`;
+              const chosen = values.tools ?? [];
+              return (
+                <div key={tool.name} className="flex flex-col gap-1">
+                  <div className="flex items-center gap-2">
+                    <input
+                      id={id}
+                      type="checkbox"
+                      checked={chosen.includes(tool.name)}
+                      disabled={pending || locked}
+                      aria-describedby={`${id}-help`}
+                      onChange={(event) =>
+                        setValues({
+                          ...values,
+                          tools: event.target.checked
+                            ? [...chosen, tool.name]
+                            : chosen.filter((name) => name !== tool.name),
+                        })
+                      }
+                    />
+                    <label htmlFor={id}>{toolLabel(tool.name)}</label>
+                  </div>
+                  <p id={`${id}-help`} className="text-sm">
+                    {tool.description}
+                    {tool.risk === "sensitive" && " Each use waits for your approval."}
+                  </p>
+                </div>
+              );
+            })}
+        </fieldset>
+      )}
       {failure !== null && (
         <div className="flex flex-col gap-2">
           <p role="alert">{failureText(failure, checkHint)} Your text is still here.</p>

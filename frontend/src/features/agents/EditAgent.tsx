@@ -13,6 +13,7 @@ import { usePageRouter } from "@/lib/usePageRouter";
 import { AgentForm, type AgentFields } from "./AgentForm";
 import { AgentMissing } from "./AgentMissing";
 import { agentPath } from "./paths";
+import { sameTools } from "./tools";
 import type { Agent } from "./types";
 import { useAgent } from "./useAgent";
 
@@ -28,8 +29,10 @@ export function EditAgent({ workspaceId, agentId }: { workspaceId: string; agent
   const { agent } = state;
   const path = agentPath(workspaceId, agent.id);
 
-  async function save(values: AgentFields) {
-    await apiSend<Agent>("PATCH", path, { version: agent.version, ...values });
+  async function save({ tools = [], ...values }: AgentFields) {
+    // Sent only when changed: a tool that has left the server since must not block other edits.
+    const changedTools = sameTools(tools, agent.tools) ? {} : { tools };
+    await apiSend<Agent>("PATCH", path, { version: agent.version, ...values, ...changedTools });
     clearUnsaved();
     document.getElementById("content")?.focus();
     router.replace(path);
@@ -79,7 +82,9 @@ export function EditAgent({ workspaceId, agentId }: { workspaceId: string; agent
             description: agent.description ?? "",
             instructions: agent.instructions,
             general_answers: agent.general_answers,
+            tools: agent.tools,
           }}
+          workspaceId={workspaceId}
           submitLabel="Save changes"
           cancelHref={path}
           checkHint="open the agent in a new tab to see."

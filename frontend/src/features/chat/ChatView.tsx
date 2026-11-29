@@ -17,6 +17,7 @@ import { PageHeading } from "@/components/PageHeading";
 import { AgentMissing } from "@/features/agents/AgentMissing";
 import { noticeText } from "@/features/agents/disclosure";
 import { chatPath, chatsPath, memoryPath, sourcesPath } from "@/features/agents/paths";
+import { toolLabel } from "@/features/agents/tools";
 import { useAgent } from "@/features/agents/useAgent";
 import { useBuilder } from "@/features/agents/useBuilder";
 import { SOURCES_PAGE, type SourcePage } from "@/features/knowledge/types";
@@ -613,6 +614,9 @@ function MessageItem({ message, agentName, onRemember }: MessageProps) {
       <p className={textClass}>{message.content}</p>
       {!mine && message.sources.length > 0 && (
         <p className={`text-sm ${textClass}`}>Sources: {sourceLabels(message.sources).join("; ")}</p>
+      )}
+      {!mine && (message.tools_used?.length ?? 0) > 0 && (
+        <p className="text-sm">Used {message.tools_used!.map(toolLabel).join(", ")}</p>
       )}
       {onRemember && (
         <button type="button" onClick={onRemember} className="self-start text-sm underline">

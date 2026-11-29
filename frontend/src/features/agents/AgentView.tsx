@@ -21,6 +21,7 @@ import {
   memoryPath,
   versionsPath,
 } from "./paths";
+import { toolLabel } from "./tools";
 import { type Agent, type AgentStatus, STATUS_LABEL } from "./types";
 import { useAgent } from "./useAgent";
 
@@ -203,6 +204,10 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
               <dd className={textClass}>{agent[field] ?? "Not set"}</dd>
             </div>
           ))}
+          <div>
+            <dt className="font-medium">Tools</dt>
+            <dd>{agent.tools?.length ? agent.tools.map(toolLabel).join(", ") : "None"}</dd>
+          </div>
         </dl>
       </section>
       {canDelete && (

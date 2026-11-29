@@ -13,6 +13,8 @@ export type ChatMessage = {
   created_at: string;
   /** Answers only: the documents it cites, checked by the server, first cited first. */
   sources: Source[];
+  /** Answers only: tools that gave a result, once each, in order. Absent from older servers. */
+  tools_used?: string[];
 };
 
 export type MessagePage = { items: ChatMessage[]; next_before: number | null };

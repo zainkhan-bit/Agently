@@ -11,7 +11,12 @@ export type AgentSummary = {
 };
 
 /** `general_answers`: with documents that do not cover a question, answer from general knowledge. */
-export type Agent = AgentSummary & { instructions: string; general_answers: boolean };
+/** `tools`: the registry tools this version may use, sorted. */
+export type Agent = AgentSummary & {
+  instructions: string;
+  general_answers: boolean;
+  tools: string[];
+};
 
 export type AgentPage = { items: AgentSummary[]; total: number };
 
@@ -33,6 +38,7 @@ export type Version = VersionBase & {
   description: string | null;
   instructions: string;
   general_answers: boolean;
+  tools: string[];
 };
 
 export type VersionPage = { items: VersionSummary[]; next_before: number | null };

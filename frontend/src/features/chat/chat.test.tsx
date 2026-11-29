@@ -538,6 +538,50 @@ describe("chat", () => {
   });
 });
 
+describe("tool activity", () => {
+  const usedTools = (...tools: string[]) => ({
+    ...message(2, "assistant", "It is 391."),
+    tools_used: tools,
+  });
+
+  it("names the tools an answer used, in plain words, in the history", async () => {
+    routes[`GET ${CHAT}/messages`] = page([
+      message(1, "user", "What is 17 times 23?"),
+      usedTools("calculator", "current_time"),
+    ]);
+    view();
+    expect(await screen.findByText("Used calculator, current time")).toBeInTheDocument();
+  });
+
+  it("says nothing for an answer without tools, or from an older server", async () => {
+    routes[`GET ${CHAT}/messages`] = page([message(1, "user", "Hi"), message(2, "assistant", "Hello")]);
+    view();
+    await screen.findByText("Hello");
+    expect(screen.queryByText(/^Used /)).toBeNull();
+  });
+
+  it("appears with the finished answer of a live reply", async () => {
+    const stream = live();
+    routes[`POST ${STREAM}`] = stream.response;
+    view();
+    await screen.findByLabelText("Message");
+    type("What is 17 times 23?");
+    fireEvent.click(button("Send"));
+    stream.push(event("message", message(1, "user", "What is 17 times 23?")));
+    stream.push(event("piece", { text: "It is" }));
+    await screen.findByText("It is");
+    expect(screen.queryByText(/^Used /)).toBeNull();
+    stream.push(
+      event("done", {
+        message: message(1, "user", "What is 17 times 23?"),
+        answer: usedTools("calculator"),
+      }),
+    );
+    stream.end();
+    expect(await screen.findByText("Used calculator")).toBeInTheDocument();
+  });
+});
+
 describe("sources", () => {
   const cited = (...sources: { name: string | null; page: number | null }[]) => ({
     ...message(2, "assistant", "Delivery takes 3 to 5 days."),
