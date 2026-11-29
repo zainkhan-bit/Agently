@@ -29,6 +29,9 @@ from app.modules.conversations.schemas import MessageOut, SourceOut
 from app.modules.knowledge.models import KnowledgeSource
 from app.modules.knowledge.retrieval import Excerpt
 from app.modules.memory import service as memory
+from app.modules.runtime.models import Execution
+from app.modules.tools.models import SUCCEEDED as TOOL_SUCCEEDED
+from app.modules.tools.models import ToolCallRecord
 from app.modules.workspaces.service import WorkspaceContext
 
 MESSAGE_PAGE = 50
@@ -227,13 +230,41 @@ def messages_out(db: Session, messages: Sequence[StoredMessage]) -> list[Message
     """Messages as returned, each answer with the documents it cites."""
     if not messages:
         return []
-    cited = sources_of(db, messages[0].conversation_id, [m.sequence for m in messages])
+    sequences = [m.sequence for m in messages]
+    cited = sources_of(db, messages[0].conversation_id, sequences)
+    used = tools_used_of(db, messages[0].conversation_id, sequences)
     return [
         MessageOut.model_validate(message, from_attributes=True).model_copy(
-            update={"sources": cited.get(message.sequence, [])}
+            update={
+                "sources": cited.get(message.sequence, []),
+                "tools_used": used.get(message.sequence, []),
+            }
         )
         for message in messages
     ]
+
+
+def tools_used_of(
+    db: Session, conversation_id: uuid.UUID, sequences: Sequence[int]
+) -> dict[int, list[str]]:
+    """The tools that gave a result for the answers with these sequences, by sequence."""
+    rows = db.execute(
+        select(Execution.answer_sequence, ToolCallRecord.tool_name)
+        .join(ToolCallRecord, ToolCallRecord.execution_id == Execution.id)
+        .where(
+            Execution.conversation_id == conversation_id,
+            Execution.answer_sequence.in_(list(sequences)),
+            ToolCallRecord.status == TOOL_SUCCEEDED,
+            ToolCallRecord.tool_name.is_not(None),
+        )
+        .order_by(Execution.answer_sequence, ToolCallRecord.created_at)
+    )
+    found: dict[int, list[str]] = {}
+    for sequence, name in rows:
+        names = found.setdefault(sequence, [])
+        if name not in names:
+            names.append(name)
+    return found
 
 
 def lock_conversation(

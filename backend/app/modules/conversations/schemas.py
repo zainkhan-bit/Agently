@@ -37,6 +37,7 @@ class MessageOut(BaseModel):
     request_id: uuid.UUID | None  # to repeat the request of a message that was never answered
     created_at: UtcDatetime
     sources: list[SourceOut] = []  # answers only: the documents it cites, first cited first
+    tools_used: list[str] = []  # answers only: tools that gave a result, once each, in order
 
 
 class MessagePage(BaseModel):

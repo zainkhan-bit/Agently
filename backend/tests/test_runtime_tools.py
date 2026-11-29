@@ -16,7 +16,7 @@ from app.modules.tools.validation import fingerprint
 from tests.auth_helpers import use_provider
 from tests.test_agents_api import s
 from tests.test_conversations import c
-from tests.test_runtime import records, send, stored
+from tests.test_runtime import records, send, stored, stream
 from tests.tool_helpers import BOOM
 
 pytestmark = pytest.mark.db
@@ -213,3 +213,21 @@ def test_arguments_and_results_are_never_logged_or_stored(t, db_session, caplog)
     row = db_session.execute(text("SELECT * FROM tool_calls")).one()
     assert "CANARY" not in str(tuple(row))
     assert "echo: CANARY" not in caplog.text
+
+
+def test_an_answer_lists_the_tools_that_gave_a_result(t, db_session) -> None:
+    response = send(t, '[[tool:echo {"text": "a"}]] [[tool:other {}]]\n[[tool:echo {"text": "b"}]]')
+    body = response.json()
+    assert body["answer"]["tools_used"] == ["echo", "other"]
+    assert body["message"]["tools_used"] == []
+    history = t.member.get(f"{t.one}/messages").json()["items"]
+    assert [m["tools_used"] for m in history] == [[], ["echo", "other"]]
+    _, events = stream(t, '[[tool:echo {"text": "c"}]]')
+    assert events[-1][1]["answer"]["tools_used"] == ["echo"]
+
+
+def test_refused_or_failed_calls_are_not_listed(t) -> None:
+    body = send(t, "[[tool:boom {}]]").json()
+    assert body["answer"]["tools_used"] == []
+    body = send(t, "[[tool:shell {}]]").json()
+    assert body["answer"]["tools_used"] == []
