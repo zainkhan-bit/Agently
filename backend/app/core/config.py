@@ -87,6 +87,8 @@ class Settings(BaseSettings):
     # Keys the fingerprints of tool arguments, which are never stored themselves. Required in
     # production; elsewhere a random key per process is used.
     tool_fingerprint_key: SecretStr | None = None
+    # How long a sensitive tool call waits for the person's approval.
+    tool_approval_minutes: int = Field(default=10, ge=1, le=1_440)
 
     # Agent and workspace writes: the wait for each lock, and idleness while holding locks.
     write_lock_timeout_seconds: int = Field(default=5, gt=0, le=3600)

@@ -11,6 +11,7 @@ from app.modules.tools import registry
 from app.modules.tools.registry import LOW, ToolSpec, check_registry, get_registry
 from app.modules.tools.validation import (
     Accepted,
+    NeedsApproval,
     Refused,
     canonical,
     check_call,
@@ -27,7 +28,7 @@ def call(name: str, arguments: str) -> ToolCall:
 
 def test_the_real_registry_holds_the_built_in_tools_and_cannot_be_written() -> None:
     tools = get_registry()
-    assert sorted(tools) == ["calculator", "current_time"]
+    assert sorted(tools) == ["calculator", "current_time", "save_memory_note"]
     with pytest.raises(TypeError):
         tools["shell"] = None  # type: ignore[index]
     check_registry(tools)
@@ -105,7 +106,7 @@ def test_a_valid_call_gives_validated_arguments(fake_tools) -> None:
         ("shell", "{}", "tool_not_found"),
         (None, "{}", "tool_not_found"),
         ("other", "{}", "tool_not_enabled"),
-        ("danger", "{}", "approval_required"),
+        ("danger", "{}", "invalid_arguments"),
         ("echo", '{"text": "hi", "admin": true}', "invalid_arguments"),
         ("echo", '{"text": 5}', "invalid_arguments"),
         ("echo", "{}", "invalid_arguments"),
@@ -121,8 +122,9 @@ def test_a_refused_call_gets_only_a_fixed_code(fake_tools, name, arguments, code
 
 
 def test_a_sensitive_tool_is_refused_even_when_enabled_and_valid(fake_tools) -> None:
-    result = check_call(call("danger", "{}"), ["danger"], get_registry())
-    assert result == Refused("approval_required")
+    result = check_call(call("danger", '{"text": "x"}'), ["danger"], get_registry())
+    assert isinstance(result, NeedsApproval)
+    assert result.tool.name == "danger" and result.arguments.text == "x"
 
 
 def test_the_same_call_gives_the_same_fingerprint(fake_tools) -> None:

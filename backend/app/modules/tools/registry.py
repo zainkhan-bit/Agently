@@ -55,6 +55,13 @@ class ToolSpec:
     max_output_chars: int
     # Gets validated arguments only. Returns text for the model, which treats it as data.
     handler: Callable[[ToolContext, BaseModel], str] = field(repr=False)
+    # Sensitive tools: what the person approves, in plain words (shown as text, never markup).
+    summary: Callable[[BaseModel], str] | None = field(default=None, repr=False)
+    # Sensitive tools: a reason the proposal cannot work, given to the model at once instead of
+    # asking the person (for example memory being off). None when it may be asked.
+    precheck: Callable[[ToolContext, BaseModel], str | None] | None = field(
+        default=None, repr=False
+    )
 
     def definition(self) -> ToolDefinition:
         return ToolDefinition(self.name, self.description, self.arguments.model_json_schema())
@@ -77,6 +84,7 @@ def check_registry(tools: Mapping[str, ToolSpec]) -> None:
             (tool.risk not in (LOW, SENSITIVE), "a known risk level"),
             (not 0 < tool.timeout_seconds <= timeout, "a timeout within the answer's deadline"),
             (not 0 < tool.max_output_chars <= MAX_OUTPUT_CHARS, "a bounded output"),
+            (tool.risk == SENSITIVE and tool.summary is None, "a summary to approve"),
         ]
         for broken, needs in problems:
             if broken:
@@ -85,5 +93,8 @@ def check_registry(tools: Mapping[str, ToolSpec]) -> None:
 
 # Last: the built-in tools use the types above.
 from app.modules.tools.builtin import TOOLS as _BUILT_IN  # noqa: E402
+from app.modules.tools.memory_tool import SAVE_MEMORY_NOTE  # noqa: E402
 
-_TOOLS: Mapping[str, ToolSpec] = MappingProxyType({tool.name: tool for tool in _BUILT_IN})
+_TOOLS: Mapping[str, ToolSpec] = MappingProxyType(
+    {tool.name: tool for tool in (*_BUILT_IN, SAVE_MEMORY_NOTE)}
+)

@@ -16,7 +16,7 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from app.core.text import Name, check_text, is_blank
-from app.modules.tools.registry import LOW, get_registry
+from app.modules.tools.registry import get_registry
 
 Status = Literal["active", "paused", "archived"]
 INSTRUCTIONS_MAX, PURPOSE_MAX, DESCRIPTION_MAX = 10_000, 500, 1_000
@@ -45,11 +45,11 @@ def _no_model(value: Any) -> None:
 
 
 def _check_tools(names: list[str]) -> list[str]:
-    """Only registry tools that need no approval, each once, in a fixed order."""
+    """Only registry tools, each once, in a fixed order. Sensitive ones still need approval for
+    every use."""
     tools = get_registry()
     for name in names:
-        tool = tools.get(name)
-        if tool is None or tool.risk != LOW:
+        if name not in tools:
             raise PydanticCustomError("tool_unavailable", "This tool cannot be enabled.")
     return sorted(set(names))
 

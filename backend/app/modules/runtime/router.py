@@ -3,16 +3,19 @@
 import json
 import uuid
 from collections.abc import Iterator
+from typing import Annotated, Literal
 
 import anyio
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.core.errors import AppError, RateLimitError
+from app.core.errors import AppError, NotFoundError, RateLimitError
 from app.modules.agents.dependencies import AgentInWorkspace
+from app.modules.agents.schemas import UtcDatetime
 from app.modules.conversations.dependencies import OwnConversation, never_cached
 from app.modules.conversations.models import StoredMessage
 from app.modules.conversations.schemas import MessageOut
@@ -20,7 +23,9 @@ from app.modules.conversations.service import messages_out
 from app.modules.identity import throttle
 from app.modules.identity.dependencies import CurrentUser, Db
 from app.modules.providers.selection import CurrentProvider, check_disclosure
-from app.modules.runtime import service
+from app.modules.runtime import approvals, service
+from app.modules.runtime.models import Execution
+from app.modules.tools.models import ToolApproval
 from app.modules.workspaces.dependencies import MemberContext
 
 router = APIRouter(
@@ -44,14 +49,80 @@ class SendMessage(BaseModel):
     content: str = Field(repr=False)
 
 
+class ApprovalOut(BaseModel):
+    """A sensitive tool call. The summary is shown as plain text, and only while pending."""
+
+    id: uuid.UUID
+    tool_name: str
+    status: Literal["pending", "approved", "denied", "expired"]
+    summary: str | None = Field(repr=False)
+    expires_at: UtcDatetime
+    decided_at: UtcDatetime | None
+    created_at: UtcDatetime
+    message_sequence: int  # the person's message whose answer asked for it
+    answer_sequence: int | None  # that answer, once stored
+
+
 class AnswerOut(BaseModel):
     message: MessageOut
-    answer: MessageOut
+    answer: MessageOut | None  # None while the answer waits for approval
+    approvals: list[ApprovalOut] = []
 
 
-def _out(db: Session, message: StoredMessage, answer: StoredMessage) -> AnswerOut:
+class ApprovalList(BaseModel):
+    items: list[ApprovalOut]
+
+
+class Decision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    approve: StrictBool
+
+
+def _approval(approval: ToolApproval, execution: Execution) -> ApprovalOut:
+    expired = approvals.is_expired(approval)
+    return ApprovalOut(
+        id=approval.id,
+        tool_name=approval.tool_name,
+        status="expired" if expired else approval.status,
+        summary=None if expired else approval.summary,
+        expires_at=approval.expires_at,
+        decided_at=approval.decided_at,
+        created_at=approval.created_at,
+        message_sequence=execution.message_sequence,
+        answer_sequence=execution.answer_sequence,
+    )
+
+
+def _out(db: Session, message: StoredMessage, answer: StoredMessage | None) -> AnswerOut:
+    if answer is None:
+        return AnswerOut(message=messages_out(db, [message])[0], answer=None)
     question, reply = messages_out(db, [message, answer])
     return AnswerOut(message=question, answer=reply)
+
+
+def get_approval(
+    approval_id: uuid.UUID, conversation: OwnConversation, context: MemberContext, db: Db
+) -> ToolApproval:
+    """404 unless it belongs to the caller's own conversation in the path.
+
+    Every route with ``approval_id`` in its path must depend on this;
+    tests/test_tenant_isolation.py enforces it.
+    """
+    approval = db.scalar(
+        select(ToolApproval).where(
+            ToolApproval.id == approval_id,
+            ToolApproval.conversation_id == conversation.id,
+            ToolApproval.workspace_id == context.workspace.id,
+            ToolApproval.user_id == context.user_id,
+        )
+    )
+    if approval is None:
+        raise NotFoundError()
+    return approval
+
+
+OwnApproval = Annotated[ToolApproval, Depends(get_approval)]
 
 
 def count_message(_: OwnConversation, context: MemberContext, user: CurrentUser, db: Db) -> None:
@@ -90,7 +161,10 @@ def send_message(
     try:
         for _ in run.pieces():
             pass
-        return _out(db, run.question, run.answer)
+        out = _out(db, run.question, run.answer)
+        if run.waiting:
+            out.approvals = [_approval(a, _execution(db, a)) for a in run.waiting]
+        return out
     finally:
         run.close()
 
@@ -219,8 +293,60 @@ class _Events:
             run.close()  # before the last event: by then, a retry must find the run ended
         if failure is not None:
             yield _event("error", {"code": failure.code, "message": failure.message})
+        elif run.waiting:
+            asked = [_approval(a, _execution(self._db, a)) for a in run.waiting]
+            yield _event(
+                "approval",
+                {
+                    "message": _message(run.question),
+                    "approvals": [item.model_dump(mode="json") for item in asked],
+                },
+            )
         else:
             yield _event("done", _out(self._db, run.question, run.answer).model_dump(mode="json"))
+
+
+def _execution(db: Session, approval: ToolApproval) -> Execution:
+    return db.get(Execution, approval.execution_id)
+
+
+@router.get("/approvals")
+def list_approvals(conversation: OwnConversation, context: MemberContext, db: Db) -> ApprovalList:
+    """This conversation's sensitive tool calls, oldest first: pending ones to decide, and the
+    outcome of decided ones."""
+    rows = approvals.list_approvals(db, context, conversation.id)
+    return ApprovalList(items=[_approval(approval, execution) for approval, execution in rows])
+
+
+@router.post("/approvals/{approval_id}/decision")
+def decide(
+    body: Decision,
+    approval: OwnApproval,
+    conversation: OwnConversation,
+    agent: AgentInWorkspace,
+    context: MemberContext,
+    db: Db,
+) -> ApprovalOut:
+    """Approve or deny one request, once, before it expires. Only the conversation's owner can.
+    Continue the answer once none of its requests is pending."""
+    decided = approvals.decide(db, context, agent.id, conversation.id, approval.id, body.approve)
+    return _approval(decided, _execution(db, decided))
+
+
+@router.post("/approvals/continue")
+def continue_answer(
+    conversation: OwnConversation,
+    agent: AgentInWorkspace,
+    context: MemberContext,
+    db: Db,
+    provider: CurrentProvider,
+    disclosure: str = "none",
+) -> StreamingResponse:
+    """Go on with the answer that waited, as ``messages/stream`` does: approved calls run, the
+    others are refused, and the model answers once more with no tools."""
+    check_disclosure(disclosure)
+    run = approvals.resume(db, context, agent.id, conversation.id, provider)
+    return _events(db, run, run.question, None)
 
 
 def _message(message: StoredMessage) -> dict:

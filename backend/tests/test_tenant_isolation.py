@@ -12,6 +12,7 @@ parts one after another, and a test below proves that they cover every case exac
 
 import re
 import uuid
+from datetime import timedelta
 from urllib.parse import quote
 
 import pytest
@@ -20,13 +21,15 @@ from fastapi.routing import iter_route_contexts
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core import clock
 from app.core.database import get_db
 from app.main import create_app
-from app.models import AgentVersion, Base, Conversation, Membership
+from app.models import AgentVersion, Base, Conversation, Execution, Membership, ToolApproval
 from app.modules.conversations.dependencies import get_conversation
 from app.modules.conversations.service import store_message
 from app.modules.identity.router import PUBLIC_ROUTES
 from app.modules.memory.dependencies import get_note
+from app.modules.runtime.router import get_approval
 from app.modules.workspaces.dependencies import get_workspace_context
 from app.modules.workspaces.models import Workspace
 from app.modules.workspaces.service import WorkspaceContext
@@ -114,7 +117,7 @@ def part_of(path: str) -> str:
     """The route group of a path: the most specific one wins."""
     if "/memory" in path or path.endswith("/remember"):
         return "memory"
-    if "/tools" in path:
+    if "/tools" in path or "/approvals" in path:
         return "tools"
     if "/conversations" in path:
         return "conversations"
@@ -212,13 +215,25 @@ def test_matrix_covers_the_known_endpoints() -> None:
         (verb, note, name) for verb in ("PATCH", "DELETE") for name in ("agent_id", "note_id")
     }
     assert ("GET", f"{one}/tools") in set(MATRIX)
+    asks = f"{chat}/approvals"
+    decision = ("POST", f"{asks}/{{approval_id}}/decision")
+    approval_routes = {("GET", asks), ("POST", f"{asks}/continue"), decision}
+    assert set(MATRIX) >= approval_routes
+    assert set(PRIVATE_MATRIX) >= approval_routes
+    assert set(NESTED_SWAPS) >= {
+        (*decision, name) for name in ("agent_id", "conversation_id", "approval_id")
+    }
     search = ("POST", f"{agent}/knowledge/search")
     assert search in set(MATRIX)
     assert (*search, "agent_id") in set(OBJECT_SWAPS)
 
 
 # Each private object, and the dependency that finds it for the person it belongs to only.
-PRIVATE_CHECKS = {"conversation_id": get_conversation, "note_id": get_note}
+PRIVATE_CHECKS = {
+    "conversation_id": get_conversation,
+    "note_id": get_note,
+    "approval_id": get_approval,
+}
 
 
 def _private_but_unchecked(app) -> set[tuple[str, str]]:
@@ -320,7 +335,9 @@ def tenants(make_client, db_session):
         (t.b_other_children, t.b_other_workspace),
     ):
         _say(db_session, workspace, children, "B secret message")
+        children["approval_id"] = _ask(db_session, workspace, children)
     _say(db_session, t.a_workspace, t.a_children, "A message")
+    t.a_children["approval_id"] = _ask(db_session, t.a_workspace, t.a_children)
     # B's teammates: an owner and a member, each with a conversation of their own.
     t.teammates = {}
     for role in ("owner", "member"):
@@ -336,7 +353,9 @@ def tenants(make_client, db_session):
         note = client.post(f"{url}/memory/notes", json={"text": f"{role} mate note"})
         assert note.status_code == 201
         mine = {"conversation_id": own.json()["id"], "note_id": note.json()["id"]}
-        _say(db_session, t.b_workspace, {**t.b_children, **mine, "user_id": user_id}, "mine")
+        theirs = {**t.b_children, **mine, "user_id": user_id}
+        _say(db_session, t.b_workspace, theirs, "mine")
+        mine["approval_id"] = _ask(db_session, t.b_workspace, theirs)
         t.teammates[role] = (client, mine)
     return t
 
@@ -355,6 +374,49 @@ def _say(session, workspace_id: str, children: dict, text_: str) -> None:
     agent, chat = (uuid.UUID(children[name]) for name in ("agent_id", "conversation_id"))
     store_message(session, context, agent, chat, role="user", content=text_)
     session.commit()
+
+
+def _ask(session, workspace_id: str, children: dict) -> str:
+    """A pending approval in the conversation, under an answer that gave up on its message."""
+    agent, chat = (uuid.UUID(children[name]) for name in ("agent_id", "conversation_id"))
+    sequence = session.scalar(
+        text("SELECT max(sequence) FROM messages WHERE conversation_id = :c"), {"c": chat}
+    )
+    now = clock.now()
+    execution = Execution(
+        id=uuid.uuid4(),
+        conversation_id=chat,
+        agent_id=agent,
+        agent_version=1,
+        message_sequence=sequence,
+        status="failed",
+        error_code="abandoned",
+        model="mock",
+        disclosure="none",
+        started_at=now,
+        finished_at=now,
+    )
+    approval = ToolApproval(
+        id=uuid.uuid4(),
+        execution_id=execution.id,
+        conversation_id=chat,
+        workspace_id=uuid.UUID(workspace_id),
+        user_id=uuid.UUID(children["user_id"]),
+        agent_id=agent,
+        agent_version=1,
+        call_id="call_1",
+        tool_name="save_memory_note",
+        status="pending",
+        arguments={"text": "secret note"},
+        summary="Save this note to your memory: secret note",
+        argument_fingerprint="c" * 64,
+        expires_at=now + timedelta(days=1),
+    )
+    session.add(execution)
+    session.flush()
+    session.add(approval)
+    session.commit()
+    return str(approval.id)
 
 
 def _agent(client, workspace_id: str, name: str) -> dict[str, str]:
@@ -414,7 +476,20 @@ VALID_BODIES = (
     {"text": "Kept in mind"},  # a memory note
     {"sequence": 1, "text": "Kept in mind"},  # a note from one's own message
     {"enabled": False},  # the memory switch
+    {"approve": False},  # deciding on a tool approval
 )
+
+# Routes whose owner, in the fixture's state, gets a refusal that still proves the objects were
+# found and are theirs: outsiders get 404 instead. Continuing needs an answer that waits, and a
+# waiting answer would block the message routes the same fixture tests.
+REACHED_CONFLICTS = {"/approvals/continue": "nothing_waiting"}
+
+
+def _reached(path: str, response) -> bool:
+    if 200 <= response.status_code < 300:
+        return True
+    expected = next((code for end, code in REACHED_CONFLICTS.items() if path.endswith(end)), None)
+    return response.status_code == 409 and _error(response)["code"] == expected
 
 
 def _error(response) -> dict:
@@ -525,8 +600,8 @@ def test_the_same_nested_requests_work_with_matching_ids(tenants, verb, path) ->
     """Positive control for the attacks above, with the same bodies."""
     for children in (tenants.b_children, tenants.b_sibling_children):
         url = _fill(path, tenants.b_workspace, children)
-        statuses = [tenants.b.request(verb, url, json=b).status_code for b in VALID_BODIES]
-        assert any(200 <= status < 300 for status in statuses)
+        responses = [tenants.b.request(verb, url, json=b) for b in VALID_BODIES]
+        assert any(_reached(path, response) for response in responses)
 
 
 @pytest.mark.db
@@ -595,8 +670,8 @@ def test_teammates_cannot_tell_that_a_conversation_exists(
     assert _snapshot(db_session) == before
     # Positive control: the same request for their own conversation or note works.
     mine = _fill(path, tenants.b_workspace, tenants.b_children | own)
-    statuses = [client.request(verb, mine, json=body).status_code for body in VALID_BODIES]
-    assert any(200 <= status < 300 for status in statuses)
+    responses = [client.request(verb, mine, json=body) for body in VALID_BODIES]
+    assert any(_reached(path, response) for response in responses)
 
 
 @pytest.mark.db

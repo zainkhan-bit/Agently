@@ -57,13 +57,14 @@ from app.modules.runtime.models import (
     RUNNING,
     SUCCEEDED,
     TIMED_OUT,
+    WAITING,
     Execution,
 )
 from app.modules.runtime.prompt import Knowledge, build_prompt, tool_result
 from app.modules.tools import models as records
 from app.modules.tools import validation
 from app.modules.tools.models import ToolCallRecord
-from app.modules.tools.registry import LOW, ToolContext, ToolSpec, get_registry
+from app.modules.tools.registry import ToolContext, ToolSpec, get_registry
 from app.modules.tools.runner import run_tool
 from app.modules.workspaces.service import WorkspaceContext
 
@@ -80,6 +81,8 @@ CALL_END_GRACE_SECONDS = 5.0
 # A call holds one of the server's 40 worker threads, which every request needs. Its slot is
 # given back only once the model call itself has ended.
 _slots = threading.BoundedSemaphore(8)
+# Recorded for a sensitive call whose proposal could not work: it was answered, never asked.
+PROPOSAL_REFUSED = "proposal_refused"
 # More tool calls than this in one reply is not a model asking for tools: it is broken output.
 MAX_CALLS_PER_REPLY = 10
 # Why a tool call gave no result, by the status its record gets.
@@ -93,6 +96,11 @@ _STATUS_OF_CODE = {
 class AnswerInProgressError(ConflictError):
     code = "answer_in_progress"
     message = "The agent is still answering in this conversation. Wait for it to finish."
+
+
+class AnswerWaitingApprovalError(ConflictError):
+    code = "answer_waiting_approval"
+    message = "The agent is waiting for you to approve or deny a request. Decide on it first."
 
 
 class RequestReusedError(ConflictError):
@@ -150,6 +158,14 @@ class Run:
     enabled: tuple[str, ...] = ()
     tools: tuple[ToolSpec, ...] = ()
     calls_left: int = 0
+    # A continued answer: what was said and shown before it paused, its tokens and citations.
+    before: str = field(default="", repr=False)
+    before_shown: str = field(default="", repr=False)
+    before_tokens: tuple[int, int] = (0, 0)
+    before_sources: list[Excerpt] = field(default_factory=list, repr=False)
+    # Set when the answer paused for approval instead of ending: the approvals asked for.
+    waiting: list = field(default_factory=list)
+    _dropped: int = 0  # citations of excerpts the model was not given
     _started: float = field(default_factory=time.monotonic)
     _settled: bool = False
     _ending: tuple[str, str] = (CANCELLED, "cancelled")  # unless something else is recorded
@@ -175,6 +191,8 @@ class Run:
         reserve = settings.runtime_tool_answer_reserve_seconds
         completion: Completion | None = None
         failure: AppError | None = None
+        waiting: list = []  # calls of the last reply that wait for approval
+        results: list[Message] = []
         try:
             while True:  # one model call per round; tool calls make another round
                 # The whole answer shares one deadline once tools are involved.
@@ -232,9 +250,11 @@ class Run:
                     Message(Role.ASSISTANT, completion.text, tool_calls=completion.tool_calls)
                 )
                 try:
-                    results, more = self._use_tools(completion.tool_calls, deadline)
+                    results, more, waiting = self._use_tools(completion.tool_calls, deadline)
                 except AppError as error:  # stopped, or given up
                     failure = error
+                    break
+                if waiting:
                     break
                 messages += results
                 if not more:
@@ -248,23 +268,96 @@ class Run:
         if failure is not None:
             self._settle(_status_of(failure), failure.code, *(tokens or ()))
             raise failure
-        whole = Completion("".join(said), *tokens)
-        if markers is None:
-            self._store(whole, whole.text)
-            return
-        rest = markers.finish()
+        rest = markers.finish() if markers is not None else ""
         if rest:
             shown.append(rest)
             yield rest
-        self._store(whole, "".join(shown), markers.cited)
+        tokens = (tokens[0] + self.before_tokens[0], tokens[1] + self.before_tokens[1])
+        cited = self._cited(markers)
+        if waiting:
+            from app.modules.runtime import approvals  # needs this module
+
+            approvals.pause(self, completion, waiting, results, said, shown, tokens, cited)
+            return
+        whole = Completion(self.before + "".join(said), *tokens)
+        if markers is None:
+            self._store(whole, whole.text)
+            return
+        self._store(whole, self.before_shown + "".join(shown), cited)
+
+    def _cited(self, markers: MarkerFilter | None) -> list[Excerpt] | None:
+        """The excerpts cited before a pause and now, each once, or None without documents."""
+        if markers is None or self.excerpts is None:
+            return None
+        kept, self._dropped = check(markers.cited, len(self.excerpts))
+        cited = list(self.before_sources)
+        for number in kept:
+            excerpt = self.excerpts[number - 1]
+            if all(
+                (e.source_id, e.sequence) != (excerpt.source_id, excerpt.sequence) for e in cited
+            ):
+                cited.append(excerpt)
+        return cited
 
     def _use_tools(
         self, calls: tuple[ToolCall, ...], deadline: float
-    ) -> tuple[list[Message], bool]:
+    ) -> tuple[list[Message], bool, list[tuple[ToolCall, validation.NeedsApproval]]]:
         """Run or refuse each call, in order, and record it. Every call gets a result. Returns
-        the results, and whether tools may be offered again: not after a call that gave none,
-        nor once no call or no time is left. Raises when the person stopped or the run is gone.
+        the results, whether tools may be offered again (not after a call that gave none, nor
+        once no call or no time is left), and the calls that wait for approval: when there are
+        any, nothing else in this reply runs and the answer pauses. Raises when the person
+        stopped or the run is gone.
         """
+        tools = get_registry()
+        checks = [validation.check_call(call, self.enabled, tools) for call in calls]
+        if any(isinstance(check, validation.NeedsApproval) for check in checks):
+            results, waiting = self._propose(calls, checks)
+            if waiting:
+                return results, False, waiting
+            return results, False, []
+        return (*self._run_all(calls, deadline), [])
+
+    def _propose(
+        self, calls: tuple[ToolCall, ...], checks: list
+    ) -> tuple[list[Message], list[tuple[ToolCall, validation.NeedsApproval]]]:
+        """A reply with a sensitive call: nothing in it runs. Each sensitive call either waits
+        for approval or, when its proposal cannot work, gets that reason at once. The others are
+        refused or skipped. Raises when stopped or gone."""
+        results: list[Message] = []
+        waiting: list[tuple[ToolCall, validation.NeedsApproval]] = []
+        allowed = self._still_allowed()
+        context = self._tool_context(time.monotonic() + 5)
+        for call, verdict in zip(calls, checks, strict=True):
+            started = time.monotonic()
+            arguments = call.arguments if isinstance(call.arguments, str) else ""
+            name = call.name if isinstance(call.name, str) and call.name in get_registry() else None
+            output: str | None = None
+            if self.calls_left <= 0:
+                code: str | None = validation.LIMIT_REACHED
+            elif not allowed:
+                code = validation.FAILED
+            elif isinstance(verdict, validation.Refused):
+                code = verdict.code
+            elif isinstance(verdict, validation.NeedsApproval):
+                precheck = verdict.tool.precheck
+                reason = precheck(context, verdict.arguments) if precheck else None
+                if reason is None:
+                    self.calls_left -= 1
+                    waiting.append((call, verdict))
+                    continue
+                output, code = reason, PROPOSAL_REFUSED
+            else:
+                code = validation.SKIPPED  # a low-risk call in a reply that waits
+            payload = (
+                validation.canonical(verdict.arguments)
+                if not isinstance(verdict, validation.Refused)
+                else arguments
+            )
+            self._record(name, code, started, arguments, payload)
+            results.append(tool_result(str(call.id), name, output, None if output else code))
+        return results, waiting
+
+    def _run_all(self, calls: tuple[ToolCall, ...], deadline: float) -> tuple[list[Message], bool]:
         reserve = get_settings().runtime_tool_answer_reserve_seconds
         tools = get_registry()
         results: list[Message] = []
@@ -286,6 +379,8 @@ class Run:
                 checked = validation.check_call(call, self.enabled, tools)
                 if isinstance(checked, validation.Refused):
                     outcome_code = checked.code
+                elif isinstance(checked, validation.NeedsApproval):
+                    outcome_code = validation.APPROVAL_REQUIRED  # never runs without approval
                 else:
                     payload = validation.canonical(checked.arguments)
                     seconds = min(
@@ -344,15 +439,7 @@ class Run:
         raw: str,
         payload: str,
     ) -> tuple[str | None, str | None]:
-        context = ToolContext(
-            workspace_id=self.context.workspace.id,
-            user_id=self.context.user_id,
-            agent_id=self.agent_id,
-            agent_version=self.version,
-            conversation_id=self.conversation_id,
-            cancel=threading.Event(),
-            deadline=min(deadline, time.monotonic() + seconds),
-        )
+        context = self._tool_context(min(deadline, time.monotonic() + seconds))
         try:
             outcome = run_tool(
                 tool, arguments, context, seconds, STOP_CHECK_SECONDS, self._interrupted
@@ -361,6 +448,18 @@ class Run:
             self._record(tool.name, "stopped", started, raw, payload, records.CANCELLED)
             raise
         return outcome.output, outcome.code
+
+    def _tool_context(self, deadline: float) -> ToolContext:
+        """Who a tool runs for: the session's own workspace, person, agent and conversation."""
+        return ToolContext(
+            workspace_id=self.context.workspace.id,
+            user_id=self.context.user_id,
+            agent_id=self.agent_id,
+            agent_version=self.version,
+            conversation_id=self.conversation_id,
+            cancel=threading.Event(),
+            deadline=deadline,
+        )
 
     def _record(
         self,
@@ -450,7 +549,7 @@ class Run:
             self._holds_slot = False
             _slots.release()
 
-    def _store(self, completion: Completion, text: str, cited: list[int] | None = None) -> None:
+    def _store(self, completion: Completion, text: str, cited: list[Excerpt] | None = None) -> None:
         self._ending = (FAILED, "internal_error")
         failure: AppError | None = None
         tokens = (completion.input_tokens, completion.output_tokens)
@@ -466,8 +565,8 @@ class Run:
             self._settle(_status_of(failure), failure.code, *tokens)
             raise failure
 
-    def _store_answer(self, completion: Completion, text: str, cited: list[int] | None) -> None:
-        """``text`` is what the person saw; ``cited`` the ids of the markers taken out of it."""
+    def _store_answer(self, completion: Completion, text: str, cited: list[Excerpt] | None) -> None:
+        """``text`` is what the person saw; ``cited`` the excerpts its markers named."""
         # 404 if the conversation, the agent or the membership is gone by now.
         lock_conversation(self.db, self.context, self.agent_id, self.conversation_id)
         execution = self.db.scalar(
@@ -489,9 +588,9 @@ class Run:
             content=text,
             agent_version=self.version,
         )
-        if cited is not None and self.excerpts is not None:
-            kept, execution.citations_dropped = check(cited, len(self.excerpts))
-            store_sources(self.db, answer, [self.excerpts[number - 1] for number in kept])
+        if cited is not None:
+            execution.citations_dropped = self._dropped
+            store_sources(self.db, answer, cited)
         execution.status = SUCCEEDED
         execution.answer_sequence = answer.sequence
         execution.input_tokens = completion.input_tokens
@@ -782,12 +881,11 @@ def _accept(
 def _tools_on_offer(
     db: Session, conversation_id: uuid.UUID, version: AgentVersion
 ) -> tuple[tuple[ToolSpec, ...], int]:
-    """The enabled tools that still exist and need no approval, and how many calls this answer
-    may make: the per-answer cap, or what the conversation has left of its hourly cap."""
+    """The enabled tools that still exist, and how many calls this answer may make: the
+    per-answer cap, or what the conversation has left of its hourly cap. Sensitive ones are
+    offered too: each call waits for the person's approval."""
     registry = get_registry()
-    tools = tuple(
-        registry[name] for name in version.tools if name in registry and registry[name].risk == LOW
-    )
+    tools = tuple(registry[name] for name in version.tools if name in registry)
     if not tools:
         return (), 0
     settings = get_settings()
@@ -864,7 +962,17 @@ def _answer_to(db: Session, question: StoredMessage) -> StoredMessage | None:
 
 
 def _ensure_not_running(db: Session, conversation: Conversation) -> None:
-    """The conversation must be locked. A run that its server never finished is given up."""
+    """The conversation must be locked. A run that its server never finished is given up. An
+    answer that waits for approval holds the conversation until it goes on."""
+    waiting = db.scalar(
+        select(
+            exists().where(
+                Execution.conversation_id == conversation.id, Execution.status == WAITING
+            )
+        )
+    )
+    if waiting:
+        raise AnswerWaitingApprovalError()
     running = db.scalar(
         select(Execution)
         .where(Execution.conversation_id == conversation.id, Execution.status == RUNNING)

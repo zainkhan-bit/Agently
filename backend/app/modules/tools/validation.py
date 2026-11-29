@@ -24,6 +24,8 @@ NOT_FOUND = "tool_not_found"
 NOT_ENABLED = "tool_not_enabled"
 INVALID_ARGUMENTS = "invalid_arguments"
 APPROVAL_REQUIRED = "approval_required"
+APPROVAL_DENIED = "approval_denied"
+APPROVAL_EXPIRED = "approval_expired"
 TIMEOUT = "tool_timeout"
 OUTPUT_TOO_LARGE = "tool_output_too_large"
 FAILED = "tool_failed"
@@ -39,6 +41,8 @@ ERROR_CODES = (
     FAILED,
     LIMIT_REACHED,
     SKIPPED,
+    APPROVAL_DENIED,
+    APPROVAL_EXPIRED,
 )
 
 _PROCESS_KEY = secrets.token_bytes(32)  # outside production, when no key is configured
@@ -51,22 +55,28 @@ class Accepted:
 
 
 @dataclass(frozen=True)
+class NeedsApproval:
+    """Valid, enabled and sensitive: it may run only once the person approves these arguments."""
+
+    tool: ToolSpec
+    arguments: BaseModel = field(repr=False)
+
+
+@dataclass(frozen=True)
 class Refused:
     code: str
 
 
 def check_call(
     call: ToolCall, enabled: Collection[str], tools: Mapping[str, ToolSpec]
-) -> Accepted | Refused:
-    """In order: the tool exists, this agent version enabled it, it needs no approval, and the
-    arguments are exactly what its schema allows."""
+) -> Accepted | NeedsApproval | Refused:
+    """In order: the tool exists, this agent version enabled it, and the arguments are exactly
+    what its schema allows. A sensitive tool then needs the person's approval before it runs."""
     tool = tools.get(call.name) if isinstance(call.name, str) else None
     if tool is None:
         return Refused(NOT_FOUND)
     if call.name not in enabled:
         return Refused(NOT_ENABLED)
-    if tool.risk != LOW:
-        return Refused(APPROVAL_REQUIRED)  # until approvals exist, never
     if not isinstance(call.arguments, str) or len(call.arguments.encode()) > MAX_ARGUMENT_BYTES:
         return Refused(INVALID_ARGUMENTS)
     try:
@@ -75,6 +85,8 @@ def check_call(
         arguments = None  # the error quotes the input: dropped here, never raised or logged
     if arguments is None:
         return Refused(INVALID_ARGUMENTS)
+    if tool.risk != LOW:
+        return NeedsApproval(tool, arguments)
     return Accepted(tool, arguments)
 
 

@@ -36,6 +36,7 @@
       "backend/tests/test_run_lock.py",
       "backend/tests/test_run_tests_script.py",
       "backend/tests/test_runtime.py",
+      "backend/tests/test_runtime_approvals.py",
       "backend/tests/test_runtime_citations.py",
       "backend/tests/test_runtime_knowledge.py",
       "backend/tests/test_runtime_memory.py",

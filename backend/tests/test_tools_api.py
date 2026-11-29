@@ -53,7 +53,7 @@ def test_tools_can_be_chosen_when_creating(t) -> None:
 
 @pytest.mark.parametrize(
     "tools",
-    [["shell"], ["danger"], ["echo", "nope"], [f"t{i}" for i in range(11)], "echo", [5], None],
+    [["shell"], ["echo", "nope"], [f"t{i}" for i in range(11)], "echo", [5], None],
 )
 def test_only_registry_tools_that_need_no_approval_can_be_enabled(t, db_session, tools) -> None:
     response = edit(t.member, t.one, 1, tools=tools)
@@ -112,4 +112,11 @@ def test_without_test_tools_the_built_in_tools_are_listed(s) -> None:
     assert [(item["name"], item["risk"]) for item in items] == [
         ("calculator", "low"),
         ("current_time", "low"),
+        ("save_memory_note", "sensitive"),
     ]
+
+
+def test_a_sensitive_tool_can_be_enabled(t) -> None:
+    response = edit(t.member, t.one, 1, tools=["danger"])
+    assert response.status_code == 200, response.text
+    assert response.json()["tools"] == ["danger"]

@@ -122,10 +122,11 @@ def test_the_tools_use_no_network(monkeypatch) -> None:
     assert current_time("Europe/London").endswith("Europe/London")
 
 
-def test_the_registry_holds_exactly_the_two_low_risk_tools() -> None:
+def test_the_registry_holds_the_two_low_risk_tools_and_one_sensitive() -> None:
     tools = get_registry()
-    assert sorted(tools) == ["calculator", "current_time"]
-    assert all(tool.risk == LOW for tool in tools.values())
+    assert sorted(tools) == ["calculator", "current_time", "save_memory_note"]
+    assert [tool.risk for tool in TOOLS] == [LOW, LOW]
+    assert tools["save_memory_note"].risk == "sensitive"
     assert all(tool.max_output_chars <= 200 and tool.timeout_seconds <= 2 for tool in TOOLS)
     check_registry(tools)
 

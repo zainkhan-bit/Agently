@@ -135,16 +135,6 @@ def test_unknown_fields_are_refused_and_the_handler_is_not_called(t, db_session)
     assert calls(db_session) == [("echo", "refused", "invalid_arguments")]
 
 
-def test_a_sensitive_tool_never_runs_even_if_a_version_names_it(t, db_session) -> None:
-    db_session.execute(text("UPDATE agent_versions SET tools = '{danger,echo}'"))
-    db_session.commit()
-    content = answer(send(t, "[[tool:danger {}]]"))
-    assert t.tools.runs == []
-    assert calls(db_session) == [("danger", "refused", "approval_required")]
-    assert 'code="approval_required"' in content
-    assert [tools for _, tools in t.spy.calls] == [("echo",), ()]  # never offered
-
-
 def test_calls_after_a_refusal_in_the_same_reply_are_skipped(t, db_session) -> None:
     answer(send(t, '[[tool:shell {}]] [[tool:echo {"text": "a"}]]'))
     assert t.tools.runs == []

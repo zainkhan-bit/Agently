@@ -38,7 +38,7 @@ class FakeTools:
             self._spec("slow", "Waits until it is cancelled.", Nothing, LOW, self._slow),
             self._spec("big", "Returns too much.", Nothing, LOW, lambda c, a: "x" * 101),
             self._spec("boom", "Always fails.", Nothing, LOW, self._boom),
-            self._spec("danger", "Would change something.", Nothing, SENSITIVE, lambda c, a: "!"),
+            self._spec("danger", "Would change something.", Text, SENSITIVE, self._danger),
         ]
         return MappingProxyType({spec.name: spec for spec in specs})
 
@@ -50,7 +50,19 @@ class FakeTools:
             self.runs.append((name, context, values))
             return handler(context, values)
 
-        return ToolSpec(name, description, arguments, risk, 10, 100, recorded)
+        if risk != SENSITIVE:
+            return ToolSpec(name, description, arguments, risk, 10, 100, recorded)
+        return ToolSpec(
+            name,
+            description,
+            arguments,
+            risk,
+            10,
+            100,
+            recorded,
+            summary=lambda values: f"Change something: {values.text}",
+            precheck=lambda context, values: "Error: refused" if values.text == "refuse" else None,
+        )
 
     @staticmethod
     def _echo(context: ToolContext, values: Text) -> str:
@@ -61,6 +73,10 @@ class FakeTools:
         if context.cancel.wait(self.slow_seconds):
             self.cancelled.set()
         return "slow done"
+
+    @staticmethod
+    def _danger(context: ToolContext, values: Text) -> str:
+        return f"changed: {values.text}"
 
     @staticmethod
     def _boom(context: ToolContext, values: Nothing) -> str:

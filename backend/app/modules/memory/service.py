@@ -104,6 +104,19 @@ def set_enabled(db: Session, context: WorkspaceContext, agent_id: uuid.UUID, ena
     db.commit()
 
 
+def check_new_note(db: Session, context: WorkspaceContext, agent_id: uuid.UUID, text: str) -> None:
+    """Raises what saving this note would raise now. Saves and locks nothing: saving checks
+    everything again under the agent lock."""
+    if not is_enabled(db, context, agent_id):
+        raise MemoryOffError()
+    _checked(text)
+    count = db.scalar(
+        select(func.count()).select_from(MemoryNote).where(*_own(MemoryNote, context, agent_id))
+    )
+    if (count or 0) >= get_settings().memory_notes_per_agent:
+        raise MemoryLimitError()
+
+
 def create_note(
     db: Session,
     context: WorkspaceContext,
