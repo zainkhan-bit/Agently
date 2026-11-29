@@ -20,7 +20,6 @@ from app.core import clock
 from app.core.config import Settings
 from app.models import AuthThrottleEvent, Conversation, Execution, Membership, StoredMessage
 from app.modules.identity import throttle
-from app.modules.providers import selection
 from app.modules.providers.contract import (
     Completion,
     Message,
@@ -35,6 +34,7 @@ from app.modules.providers.contract import (
     ToolCall,
 )
 from app.modules.runtime import service
+from tests.auth_helpers import use_provider
 from tests.test_agent_concurrency import lock_workspace
 from tests.test_agents_api import code, count, create, s
 from tests.test_conversations import c, context, start, store
@@ -79,7 +79,7 @@ class Recorder:
 @pytest.fixture
 def r(c, auth_app, db_session):
     c.provider = Recorder(db_session)
-    auth_app.dependency_overrides[selection.get_provider] = lambda: c.provider
+    use_provider(auth_app, lambda: c.provider)
     return c
 
 
@@ -318,7 +318,7 @@ def live(factory, two_owners, auth_app):
     url = f"/api/workspaces/{workspace_id}/agents"
     chats = f"{url}/{create(clients[0], url)['id']}/conversations"
     provider = Recorder()
-    auth_app.dependency_overrides[selection.get_provider] = lambda: provider
+    use_provider(auth_app, lambda: provider)
     one = f"{chats}/{start(clients[0], chats)['id']}"
     return SimpleNamespace(member=clients[0], one=one, provider=provider)
 
@@ -842,6 +842,8 @@ def test_a_crash_while_storing_is_recorded_as_a_failure(r, db_session, monkeypat
 )
 def test_no_private_text_in_logs_or_errors(r, caplog, reply) -> None:
     r.owner.patch(r.agent_url, json={"version": 1, "instructions": "SECRET-RULES"})
+    note = r.member.post(f"{r.agent_url}/memory/notes", json={"text": "SECRET-NOTE"})
+    assert note.status_code == 201
     r.provider.reply = reply
     with caplog.at_level(logging.DEBUG):
         response = send(r, "SECRET-IN")
@@ -1155,7 +1157,7 @@ def racing(factory, two_owners, auth_app):
     chats = f"{url}/{create(clients[0], url)['id']}/conversations"
     one = f"{chats}/{start(clients[0], chats)['id']}"
     provider = Recorder()
-    auth_app.dependency_overrides[selection.get_provider] = lambda: provider
+    use_provider(auth_app, lambda: provider)
 
     def post(request_id, content="Hello"):
         body = {"request_id": str(request_id), "content": content}

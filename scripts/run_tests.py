@@ -8,7 +8,8 @@ would be skipped).
     python scripts/run_tests.py backend/tests/test_health.py frontend/src/lib/x.test.ts
 
 Backend files run in batches of BATCH, one pytest process after another: the whole suite in one
-process needs more memory than the development machine has free.
+process needs more memory than the development machine has free. The tenant isolation matrix is
+too big even alone, so it runs as its parts (ISOLATION_PARTS), one process each.
 """
 
 import shutil
@@ -19,6 +20,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 VENV = ROOT / "backend" / ".venv"
 BATCH = 6
+ISOLATION = "tests/test_tenant_isolation.py"
+# The parts of PARTS in that file (a test checks). The first also runs the tests outside them.
+ISOLATION_PARTS = ("workspaces", "agents", "conversations", "knowledge", "memory")
+
+
+def isolation_selections() -> list[str]:
+    first, *rest = ISOLATION_PARTS
+    return [f"part_{first} or not part_", *(f"part_{part}" for part in rest)]
 
 
 def main(files: list[str]) -> int:
@@ -36,9 +45,13 @@ def main(files: list[str]) -> int:
         if python is None:
             print("backend/.venv is missing: see README, Backend.", file=sys.stderr)
             return 2
-        for start in range(0, len(backend), BATCH):
-            batch = backend[start : start + BATCH]
-            commands.append(("backend", [str(python), "-m", "pytest", *batch]))
+        pytest = [str(python), "-m", "pytest"]
+        isolation = [file for file in backend if Path(file).as_posix() == ISOLATION]
+        rest = [file for file in backend if file not in isolation]
+        for start in range(0, len(rest), BATCH):
+            commands.append(("backend", [*pytest, *rest[start : start + BATCH]]))
+        for selection in isolation_selections() if isolation else []:
+            commands.append(("backend", [*pytest, isolation[0], "-k", selection]))
     if frontend:
         npx = shutil.which("npx")
         if npx is None:

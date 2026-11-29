@@ -75,3 +75,24 @@ def test_verify_mapping_lists_every_test_file() -> None:
     }
     listed = {test for tests in mapping.values() for test in tests}
     assert listed == found
+
+
+def test_the_isolation_matrix_runs_as_its_parts_after_the_other_files(script) -> None:
+    files = ["backend/tests/test_tenant_isolation.py", "backend/tests/test_health.py"]
+    assert script.main(files) == 0
+    commands = [command[3:] for _, command in script.calls]
+    assert [file.replace("\\", "/") for file in commands[0]] == ["tests/test_health.py"]
+    parts = [(c[0].replace("\\", "/"), c[1], c[2]) for c in commands[1:]]
+    assert parts == [
+        ("tests/test_tenant_isolation.py", "-k", "part_workspaces or not part_"),
+        ("tests/test_tenant_isolation.py", "-k", "part_agents"),
+        ("tests/test_tenant_isolation.py", "-k", "part_conversations"),
+        ("tests/test_tenant_isolation.py", "-k", "part_knowledge"),
+        ("tests/test_tenant_isolation.py", "-k", "part_memory"),
+    ]
+
+
+def test_the_runner_knows_every_part_of_the_isolation_matrix(script) -> None:
+    from tests.test_tenant_isolation import PARTS
+
+    assert script.ISOLATION_PARTS == PARTS

@@ -3,6 +3,11 @@
 Generated from the registered routes. Every route must either resolve a workspace through
 ``get_workspace_context`` or be listed below as belonging to no workspace, whatever its path looks
 like, so a new route cannot be missed. Workspace routes are then attacked by another tenant.
+
+Too many cases for one process, so every generated case belongs to one part, by route group, and
+its id starts with ``part_<group>``. One part runs alone with ``-k part_memory``; the tests that
+attack no route run with ``-k "part_workspaces or not part_"``. scripts/run_tests.py runs the
+parts one after another, and a test below proves that they cover every case exactly once.
 """
 
 import re
@@ -21,6 +26,7 @@ from app.models import AgentVersion, Base, Conversation, Membership
 from app.modules.conversations.dependencies import get_conversation
 from app.modules.conversations.service import store_message
 from app.modules.identity.router import PUBLIC_ROUTES
+from app.modules.memory.dependencies import get_note
 from app.modules.workspaces.dependencies import get_workspace_context
 from app.modules.workspaces.models import Workspace
 from app.modules.workspaces.service import WorkspaceContext
@@ -100,6 +106,46 @@ SHARED = {"workspace_id", "user_id", "agent_id", "version_id", "source_id"}
 PRIVATE_MATRIX = [(verb, path) for verb, path in MATRIX if _parameters(path) - SHARED]
 GET_PATHS = [path for verb, path in MATRIX if verb == "GET"]
 
+# The parts, in the order scripts/run_tests.py runs them. Workspaces also takes the rest.
+PARTS = ("workspaces", "agents", "conversations", "knowledge", "memory")
+
+
+def part_of(path: str) -> str:
+    """The route group of a path: the most specific one wins."""
+    if "/memory" in path or path.endswith("/remember"):
+        return "memory"
+    if "/conversations" in path:
+        return "conversations"
+    if "/sources" in path or "/knowledge" in path:
+        return "knowledge"
+    if "/agents" in path:
+        return "agents"
+    return "workspaces"
+
+
+def parted(cases) -> list:
+    """The same cases, each with an id that starts with its part. A case is a path or a tuple
+    whose second item is the path."""
+    params = []
+    for case in cases:
+        values = case if isinstance(case, tuple) else (case,)
+        path = values[1] if isinstance(case, tuple) else case
+        label = "-".join(str(value) for value in values)
+        params.append(pytest.param(*values, id=f"part_{part_of(path)}-{label}"))
+    return params
+
+
+def test_every_case_is_in_exactly_one_non_empty_part() -> None:
+    """So that running the parts one after another runs every case of the matrix."""
+    paths = {path for _, path in MATRIX}
+    assert {part_of(path) for path in paths} == set(PARTS)
+    ids = [param.id for param in parted(MATRIX)]
+    assert len(ids) == len(set(ids)) == len(MATRIX)
+    for part in PARTS:
+        chosen = [i for i in ids if i.startswith(f"part_{part}-")]
+        assert chosen, part
+    assert all(any(i.startswith(f"part_{part}-") for part in PARTS) for i in ids)
+
 
 def test_every_route_uses_the_membership_check_or_is_allowlisted() -> None:
     assert OTHER == PUBLIC_ROUTES | NO_WORKSPACE_ROUTES
@@ -153,19 +199,38 @@ def test_matrix_covers_the_known_endpoints() -> None:
     assert set(NESTED_SWAPS) >= {
         (verb, source, name) for verb in ("GET", "DELETE") for name in ("agent_id", "source_id")
     }
+    memory = f"{agent}/memory"
+    note = f"{memory}/notes/{{note_id}}"
+    memory_routes = {("GET", memory), ("PUT", f"{memory}/settings"), ("POST", f"{memory}/notes")}
+    memory_routes |= {("DELETE", f"{memory}/notes"), ("PATCH", note), ("DELETE", note)}
+    memory_routes.add(("POST", f"{chat}/remember"))
+    assert set(MATRIX) >= memory_routes
+    assert set(PRIVATE_MATRIX) >= {("PATCH", note), ("DELETE", note), ("POST", f"{chat}/remember")}
+    assert set(NESTED_SWAPS) >= {
+        (verb, note, name) for verb in ("PATCH", "DELETE") for name in ("agent_id", "note_id")
+    }
     search = ("POST", f"{agent}/knowledge/search")
     assert search in set(MATRIX)
     assert (*search, "agent_id") in set(OBJECT_SWAPS)
 
 
+# Each private object, and the dependency that finds it for the person it belongs to only.
+PRIVATE_CHECKS = {"conversation_id": get_conversation, "note_id": get_note}
+
+
 def _private_but_unchecked(app) -> set[tuple[str, str]]:
-    """Routes naming a conversation without the dependency that requires its creator."""
+    """Routes naming a private object without the dependency that requires its owner.
+
+    A private parameter without a known check counts as unchecked, so a new one is caught.
+    """
     return {
         (verb, route.path)
         for route in iter_route_contexts(app.routes)
         if getattr(route, "dependant", None) is not None
-        and _parameters(route.path) - SHARED
-        and not _depends_on(route.dependant, get_conversation)
+        and any(
+            name not in PRIVATE_CHECKS or not _depends_on(route.dependant, PRIVATE_CHECKS[name])
+            for name in _parameters(route.path) - SHARED
+        )
         for verb in _verbs(route)
     }
 
@@ -262,9 +327,14 @@ def tenants(make_client, db_session):
             Membership(user_id=uuid.UUID(user_id), workspace_id=uuid.UUID(t.b_workspace), role=role)
         )
         db_session.commit()
-        own = client.post(f"{_agent_url(t.b_workspace, t.b_children)}/conversations")
+        url = _agent_url(t.b_workspace, t.b_children)
+        own = client.post(f"{url}/conversations")
         assert own.status_code == 201
-        t.teammates[role] = (client, own.json()["id"])
+        note = client.post(f"{url}/memory/notes", json={"text": f"{role} mate note"})
+        assert note.status_code == 201
+        mine = {"conversation_id": own.json()["id"], "note_id": note.json()["id"]}
+        _say(db_session, t.b_workspace, {**t.b_children, **mine, "user_id": user_id}, "mine")
+        t.teammates[role] = (client, mine)
     return t
 
 
@@ -304,11 +374,14 @@ def _agent(client, workspace_id: str, name: str) -> dict[str, str]:
         headers={"Content-Type": "text/plain", "X-File-Name": quote(f"{name} notes.txt")},
     )
     assert source.status_code == 201, source.text
+    note = client.post(f"{url}/memory/notes", json={"text": f"{name} memory note"})
+    assert note.status_code == 201, note.text
     return {
         "agent_id": response.json()["id"],
         "version_id": first["id"],
         "conversation_id": chat.json()["id"],
         "source_id": source.json()["id"],
+        "note_id": note.json()["id"],
     }
 
 
@@ -335,6 +408,9 @@ VALID_BODIES = (
     {"request_id": str(uuid.uuid4()), "content": "Hello"},
     {"request_id": str(uuid.uuid4())},  # stopping an answer
     {"question": "refund"},  # searching knowledge
+    {"text": "Kept in mind"},  # a memory note
+    {"sequence": 1, "text": "Kept in mind"},  # a note from one's own message
+    {"enabled": False},  # the memory switch
 )
 
 
@@ -353,6 +429,7 @@ def _assert_no_tenant_data(tenants, response) -> None:
         tenants.b_children["version_id"],
         tenants.b_children["conversation_id"],
         tenants.b_children["source_id"],
+        tenants.b_children["note_id"],
         "B secret message",
     ):
         assert secret not in response.text
@@ -360,7 +437,7 @@ def _assert_no_tenant_data(tenants, response) -> None:
 
 @pytest.mark.db
 @pytest.mark.parametrize("child", ["own", "theirs"])
-@pytest.mark.parametrize(("verb", "path"), MATRIX)
+@pytest.mark.parametrize(("verb", "path"), parted(MATRIX))
 def test_outsider_gets_404_and_no_data(tenants, db_session, verb, path, child) -> None:
     """User A, signed in, targets user B's workspace."""
     children = tenants.b_children if child == "theirs" else tenants.a_children
@@ -376,7 +453,7 @@ def test_outsider_gets_404_and_no_data(tenants, db_session, verb, path, child) -
 
 
 @pytest.mark.db
-@pytest.mark.parametrize(("verb", "path", "name"), CHILD_SWAPS)
+@pytest.mark.parametrize(("verb", "path", "name"), parted(CHILD_SWAPS))
 def test_own_workspace_does_not_open_another_tenants_objects(
     tenants, db_session, verb, path, name
 ) -> None:
@@ -390,7 +467,7 @@ def test_own_workspace_does_not_open_another_tenants_objects(
 
 
 @pytest.mark.db
-@pytest.mark.parametrize(("verb", "path"), MATRIX)
+@pytest.mark.parametrize(("verb", "path"), parted(MATRIX))
 def test_the_rightful_owner_reaches_the_same_objects(tenants, verb, path) -> None:
     """Positive control: the attacks above get 404 for isolation, not for a bad id.
 
@@ -403,7 +480,7 @@ def test_the_rightful_owner_reaches_the_same_objects(tenants, verb, path) -> Non
 
 @pytest.mark.db
 @pytest.mark.parametrize("to_other", [True, False])
-@pytest.mark.parametrize(("verb", "path", "name"), OBJECT_SWAPS)
+@pytest.mark.parametrize(("verb", "path", "name"), parted(OBJECT_SWAPS))
 def test_one_workspace_does_not_open_the_callers_other_workspace(
     tenants, db_session, verb, path, name, to_other
 ) -> None:
@@ -420,7 +497,7 @@ def test_one_workspace_does_not_open_the_callers_other_workspace(
 
 @pytest.mark.db
 @pytest.mark.parametrize("to_sibling", [True, False])
-@pytest.mark.parametrize(("verb", "path", "name"), NESTED_SWAPS)
+@pytest.mark.parametrize(("verb", "path", "name"), parted(NESTED_SWAPS))
 def test_one_object_does_not_open_what_belongs_to_its_sibling(
     tenants, db_session, verb, path, name, to_sibling
 ) -> None:
@@ -440,7 +517,7 @@ def test_one_object_does_not_open_what_belongs_to_its_sibling(
 
 
 @pytest.mark.db
-@pytest.mark.parametrize(("verb", "path"), sorted({swap[:2] for swap in NESTED_SWAPS}))
+@pytest.mark.parametrize(("verb", "path"), parted(sorted({swap[:2] for swap in NESTED_SWAPS})))
 def test_the_same_nested_requests_work_with_matching_ids(tenants, verb, path) -> None:
     """Positive control for the attacks above, with the same bodies."""
     for children in (tenants.b_children, tenants.b_sibling_children):
@@ -450,7 +527,7 @@ def test_the_same_nested_requests_work_with_matching_ids(tenants, verb, path) ->
 
 
 @pytest.mark.db
-@pytest.mark.parametrize("path", [path for path in GET_PATHS if "{agent_id}" in path])
+@pytest.mark.parametrize("path", parted([path for path in GET_PATHS if "{agent_id}" in path]))
 def test_reading_one_agent_shows_nothing_of_its_sibling(tenants, path) -> None:
     for own, sibling, name in (
         (tenants.b_children, tenants.b_sibling_children, "B sibling"),
@@ -464,6 +541,7 @@ def test_reading_one_agent_shows_nothing_of_its_sibling(tenants, path) -> None:
             sibling["version_id"],
             sibling["conversation_id"],
             sibling["source_id"],
+            sibling["note_id"],
         ):
             assert other not in response.text
 
@@ -495,7 +573,7 @@ def test_a_new_version_route_without_the_agent_check_is_caught(tenants, auth_app
 
 @pytest.mark.db
 @pytest.mark.parametrize("role", ["owner", "member"])
-@pytest.mark.parametrize(("verb", "path"), PRIVATE_MATRIX)
+@pytest.mark.parametrize(("verb", "path"), parted(PRIVATE_MATRIX))
 def test_teammates_cannot_tell_that_a_conversation_exists(
     tenants, db_session, verb, path, role
 ) -> None:
@@ -503,30 +581,35 @@ def test_teammates_cannot_tell_that_a_conversation_exists(
     client, own = tenants.teammates[role]
     before = _snapshot(db_session)
     url = _fill(path, tenants.b_workspace, tenants.b_children)
-    missing = _fill(
-        path, tenants.b_workspace, tenants.b_children | {"conversation_id": uuid.uuid4()}
-    )
+    invented = {name: uuid.uuid4() for name in PRIVATE_CHECKS}
+    missing = _fill(path, tenants.b_workspace, tenants.b_children | invented)
     for body in VALID_BODIES:
         response = client.request(verb, url, json=body)
         assert response.status_code == 404
         assert _error(response) == _error(client.request(verb, missing, json=body))
         assert "B secret message" not in response.text
+        assert "B secret agent memory note" not in response.text
     assert _snapshot(db_session) == before
-    # Positive control: the same request for their own conversation works.
-    mine = _fill(path, tenants.b_workspace, tenants.b_children | {"conversation_id": own})
+    # Positive control: the same request for their own conversation or note works.
+    mine = _fill(path, tenants.b_workspace, tenants.b_children | own)
     statuses = [client.request(verb, mine, json=body).status_code for body in VALID_BODIES]
     assert any(200 <= status < 300 for status in statuses)
 
 
 @pytest.mark.db
 @pytest.mark.parametrize("role", ["owner", "member"])
-@pytest.mark.parametrize("path", GET_PATHS)
+@pytest.mark.parametrize("path", parted(GET_PATHS))
 def test_nothing_a_teammate_reads_shows_a_private_conversation(tenants, path, role) -> None:
     client, own = tenants.teammates[role]
-    children = tenants.b_children | {"conversation_id": own}
+    children = tenants.b_children | own
     response = client.get(_fill(path, tenants.b_workspace, children))
     assert response.status_code == 200
-    for private in (tenants.b_children["conversation_id"], "B secret message"):
+    for private in (
+        tenants.b_children["conversation_id"],
+        "B secret message",
+        tenants.b_children["note_id"],
+        "B secret agent memory note",
+    ):
         assert private not in response.text
 
 
@@ -535,7 +618,7 @@ def test_nothing_a_teammate_reads_shows_a_private_conversation(tenants, path, ro
 def test_a_teammates_list_has_only_their_own_conversations(tenants, role) -> None:
     client, own = tenants.teammates[role]
     page = client.get(f"{_agent_url(tenants.b_workspace, tenants.b_children)}/conversations").json()
-    assert ([item["id"] for item in page["items"]], page["total"]) == ([own], 1)
+    assert ([item["id"] for item in page["items"]], page["total"]) == ([own["conversation_id"]], 1)
 
 
 @pytest.mark.db
@@ -568,7 +651,7 @@ def test_a_parameter_without_a_real_object_fails() -> None:
 
 
 @pytest.mark.db
-@pytest.mark.parametrize("path", GET_PATHS)
+@pytest.mark.parametrize("path", parted(GET_PATHS))
 def test_reading_your_own_workspace_shows_only_that_workspace(tenants, path) -> None:
     """Collections have no id to attack, so look at what they return."""
     response = tenants.a.get(_fill(path, tenants.a_workspace, tenants.a_children))
@@ -603,7 +686,7 @@ def test_archived_agent_list_shows_only_the_workspace_in_the_path(tenants) -> No
 
 
 @pytest.mark.db
-@pytest.mark.parametrize(("verb", "path"), MATRIX)
+@pytest.mark.parametrize(("verb", "path"), parted(MATRIX))
 def test_outsider_with_an_invalid_body_still_gets_404(tenants, verb, path) -> None:
     """Validation must not answer before the membership check."""
     url = _fill(path, tenants.b_workspace, tenants.b_children)
@@ -612,14 +695,14 @@ def test_outsider_with_an_invalid_body_still_gets_404(tenants, verb, path) -> No
 
 
 @pytest.mark.db
-@pytest.mark.parametrize(("verb", "path"), MATRIX)
+@pytest.mark.parametrize(("verb", "path"), parted(MATRIX))
 def test_signed_out_caller_gets_401(tenants, make_client, verb, path) -> None:
     url = _fill(path, tenants.b_workspace, tenants.b_children)
     assert make_client().request(verb, url, json=BODY).status_code == 401
 
 
 @pytest.mark.db
-@pytest.mark.parametrize("path", sorted({path for _, path in MATRIX}))
+@pytest.mark.parametrize("path", parted(sorted({path for _, path in MATRIX})))
 def test_other_verbs_are_not_served(tenants, path) -> None:
     url = _fill(path, tenants.b_workspace, tenants.b_children)
     for verb in VERBS - {v for v, p in MATRIX if p == path}:

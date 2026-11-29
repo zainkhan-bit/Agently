@@ -11,6 +11,7 @@ from app.core import clock
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.main import create_app
+from app.modules.providers import selection
 
 ORIGIN = "http://localhost:3000"
 PASSWORD = "correct horse battery"
@@ -83,19 +84,44 @@ def configure(monkeypatch, tmp_path) -> Iterator[Callable[..., None]]:
     get_settings.cache_clear()
 
 
+# The session of the running test. One module-level override reads it, rather than a new function
+# per test: FastAPI caches dependency functions by identity, so a per-test closure kept every test's
+# session alive until the process ended.
+_test_session: list[Session] = []
+
+
+def _use_test_session() -> Iterator[Session]:
+    # Same contract as get_db: uncommitted work is lost when the request fails or ends.
+    session = _test_session[-1]
+    try:
+        yield session
+    finally:
+        session.rollback()
+        session.expire_all()
+
+
+# The same for a test's provider: see use_provider.
+_test_provider: list[Callable[[], object]] = []
+
+
+def _use_test_provider() -> object:
+    return _test_provider[-1]()
+
+
+def use_provider(app, make: Callable[[], object]) -> None:
+    """Make the app get its provider from ``make``, for the rest of this test only."""
+    app.dependency_overrides[selection.get_provider] = _use_test_provider
+    _test_provider.append(make)
+
+
 @pytest.fixture
 def auth_app(configure, db_session: Session):
-    def override() -> Iterator[Session]:
-        # Same contract as get_db: uncommitted work is lost when the request fails or ends.
-        try:
-            yield db_session
-        finally:
-            db_session.rollback()
-            db_session.expire_all()
-
     app = create_app()
-    app.dependency_overrides[get_db] = override
-    return app
+    app.dependency_overrides[get_db] = _use_test_session
+    _test_session.append(db_session)
+    yield app
+    _test_session.remove(db_session)
+    _test_provider.clear()
 
 
 @pytest.fixture
