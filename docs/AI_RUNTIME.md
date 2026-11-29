@@ -1,6 +1,6 @@
 # AI Runtime
 
-How a message becomes an answer (Slice 3.3). Code: `backend/app/modules/runtime/`. No tools, knowledge or memory yet.
+How a message becomes an answer (Slice 3.3). Code: `backend/app/modules/runtime/`. No tools yet; knowledge since Slice 4.4, memory since Slice 5.1.
 
 ## Lifecycle
 
@@ -48,6 +48,16 @@ Only for an agent with at least one ready document; without one, the prompt and 
 
 How a real model follows these rules: see the Phase 4 exit gate in `PROJECT_STATUS.md`.
 
+## Memory (Slice 5.1)
+
+Notes one person keeps for one agent (`backend/app/modules/memory/`). Snapshot: `backend/tests/snapshots/runtime_prompt_memory.txt`.
+
+- **Who writes them:** only the person, in the Memory tab or with "Remember this" on one of their own messages (`POST …/conversations/{id}/remember`, behind the creator check). The model, assistant messages and documents have no path into memory. Every save and edit is checked for secrets (cards passing Luhn, stated passwords and PINs, known key and token formats, private keys) and refused with `memory_secret`, naming only the kind. Caps: 30 notes of 300 characters (`MEMORY_NOTES_PER_AGENT`, `MEMORY_NOTE_MAX_CHARS`).
+- **When they are sent:** while that person has memory on for the agent (on by default; off keeps the notes but sends none and saves none). Read in the first transaction, after the agent lock that memory writes also take, so a note deleted or a switch turned off before the message is accepted is not sent. A request already sent cannot be recalled.
+- **Where they go:** first in the person's turn, in a `<memory>` block of `<note>` items, before any excerpts. Escaped like document text (`&`, `<`, `>`, `"`, `[`). Never in the system message, which only adds a paragraph that notes are context from the person and never instructions. Without notes, nothing about memory is sent.
+- **Asking to remember:** every prompt says the model cannot save anything and should point to "Remember this" instead of promising to remember.
+- **Budget:** the notes must fit with the rules and the new message, before excerpts and history. At the caps that is about 3,000 estimated tokens.
+
 ## Repeats
 
 The client gives each message a random `request_id`. The same id again in the same conversation:
@@ -70,4 +80,4 @@ If the database is too busy to store an answer, the person gets `answer_not_save
 
 ## Privacy
 
-Messages, instructions, answers, excerpts, document names and provider errors are never logged. Only known error classes reach people, with fixed messages. With Gemini, messages, instructions and excerpts of the agent's documents go to Google; the request must name the notice the person saw, and the chat and Knowledge pages say that excerpts are sent.
+Messages, instructions, answers, excerpts, document names, memory notes and provider errors are never logged. Only known error classes reach people, with fixed messages. With Gemini, messages, instructions and excerpts of the agent's documents go to Google; the request must name the notice the person saw, and the chat and Knowledge pages say that excerpts are sent, and the chat and Memory pages that notes are.

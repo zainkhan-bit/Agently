@@ -28,6 +28,8 @@ PostgreSQL 16+ (developed on 18), SQLAlchemy 2.x models, Alembic migrations. Mod
 | `jobs` | Background work (ADR-0004) | `kind`, `subject_id` (no foreign key: a job may outlive what it names), `status` (`queued`, `running`, `succeeded`, `failed`), attempts up to `max_attempts`, `run_after` for backoff, `locked_until` set exactly while running (check). A partial unique index allows one open job per kind and subject. Holds no content. |
 | `executions` | One attempt to answer a message (`docs/AI_RUNTIME.md`) | Composite foreign keys, all cascading: conversation and agent, message, answer, and the agent's version. Checks: `succeeded` exactly when there is an answer, finished unless `running`. Partial unique indexes: one running row per conversation, one success per message. Holds no text; unknown tokens stay empty. `citations_dropped` counts citations of sources the answer was not given, removed before storing (Slice 4.4). |
 | `message_sources` | The documents an answer cites (Slice 4.4) | Composite foreign keys: `(conversation_id, agent_id)` to the conversation and `(conversation_id, message_sequence)` to the answer, both cascading; `(source_id, agent_id)` to a source of the same agent with `ON DELETE SET NULL (source_id)`, so deleting a document keeps the row and empties only its source (shown as "deleted document"). Unique `(conversation_id, message_sequence, position)`; `position` is the order of first citation. Holds no name or text: the name is read from the source. Needs PostgreSQL 15 or newer. |
+| `memory_notes` | Notes one person keeps for one agent (Slice 5.1) | Composite keys to the agent and to the membership, both cascading. Nullable `(source_conversation_id, source_sequence)` to the message it was saved from, `ON DELETE SET NULL` on both, checked both-or-neither. Text not empty and at most 2,000 characters (the configured cap is lower). Private: every query names the person. |
+| `memory_settings` | The per-person memory switch for one agent | Primary key `(agent_id, user_id)`; the same two cascading keys. Only turning memory off writes a row: no row means on. |
 
 ## Agents
 
@@ -61,7 +63,7 @@ There are no backups yet (Phase 6). Once there are, deleted rows stay in them un
 
 - Deleting a **knowledge source** (any member) deletes its record and chunks (cascade), then its file after the commit. Answers that cited it keep their `message_sources` rows with an empty source. Deleting its **agent** or **workspace** collects the stored names under the same locks, deletes, commits, then removes the files. A failure there, or a crash between a file being written and its record being committed, can only leave a file without a record: `python -m scripts.sweep_knowledge_files` removes those once they are an hour old. It never touches a file that has a record.
 
-Later tables (memories) will document their deletion behaviour here when they are added.
+- **Memory notes and the memory switch** (Slice 5.1) carry `(agent_id, workspace_id)` to the agent and `(user_id, workspace_id)` to the membership, both cascading: deleting the agent, ending the membership or deleting the user deletes them, like conversations. Deleting a **conversation** keeps the notes saved from it and empties their link (`ON DELETE SET NULL` on both source columns), unless the person asks to delete them too (`delete_notes=true`, same transaction).
 
 ## Knowledge sources
 
