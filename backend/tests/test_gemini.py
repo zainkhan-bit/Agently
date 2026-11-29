@@ -294,7 +294,7 @@ def test_redirects_are_not_followed() -> None:
         (sse({"promptFeedback": {"blockReason": "SAFETY"}}), ProviderRefusedError),
         (sse(event("x", "UNEXPECTED_TOOL_CALL")), ProviderError),
         (sse(event("x", "SOMETHING_NEW")), ProviderError),
-        (sse(event(parts=[{"functionCall": {"name": "x"}}], reason="STOP")), ProviderError),
+        (sse(event(parts=[{"functionCall": {"name": 5}}], reason="STOP")), ProviderError),
         (sse(event(parts=[{"toolCall": {}}], reason="STOP")), ProviderError),
         (sse(event("cut off")), ProviderError),
         (b"", ProviderError),
@@ -501,26 +501,153 @@ def test_nothing_is_sent_before_the_first_piece_is_asked_for() -> None:
     stream.close()
 
 
-@pytest.mark.parametrize(
-    "extra",
-    [
-        {"tools": (ToolDefinition("echo", "Repeats.", {"type": "object"}),)},
-        {
-            "messages": [
-                *MESSAGES,
-                Message(Role.ASSISTANT, "", tool_calls=(ToolCall("1", "echo", "{}"),)),
-                Message(Role.TOOL, "r", tool_call_id="1"),
-            ]
+# Function calling
+
+CALC = ToolDefinition(
+    "calculator",
+    "Calculates.",
+    {
+        "additionalProperties": False,
+        "properties": {
+            "expression": {"maxLength": 200, "title": "Expression", "type": "string"},
+            "mode": {"default": "exact", "enum": ["exact"], "type": "string"},
         },
+        "required": ["expression"],
+        "title": "Expression",
+        "type": "object",
+    },
+)
+SIGNATURE = "c2lnbmF0dXJl"
+
+
+def request_body(messages, tools=()) -> dict:
+    server = Server()
+    complete_with(server, messages, tools)
+    (request,) = server.requests
+    return json.loads(request.content)
+
+
+def complete_with(server, messages, tools=()):
+    return provider(server).complete(
+        messages, timeout_seconds=5, max_output_tokens=500, tools=tools
+    )
+
+
+def test_offered_tools_go_as_function_declarations_in_gemini_schema() -> None:
+    body = request_body(MESSAGES, (CALC,))
+    assert body["tools"] == [
+        {
+            "functionDeclarations": [
+                {
+                    "name": "calculator",
+                    "description": "Calculates.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "expression": {"type": "string", "maxLength": 200},
+                            "mode": {"type": "string", "enum": ["exact"]},
+                        },
+                        "required": ["expression"],
+                    },
+                }
+            ]
+        }
+    ]
+    assert body["toolConfig"] == {"functionCallingConfig": {"mode": "AUTO"}}
+    assert "tools" not in request_body(MESSAGES)
+
+
+def test_a_function_call_becomes_a_tool_call_with_its_signature() -> None:
+    part = {"functionCall": {"name": "calculator", "args": {"expression": "2+2"}}}
+    body = sse(
+        event(parts=[{"text": "Let me add."}, part | {"thoughtSignature": SIGNATURE}]),
+        event(
+            parts=[{"functionCall": {"name": "current_time", "args": {}, "id": "abc"}}],
+            reason="STOP",
+        ),
+    )
+    answer = complete_with(Server(body), MESSAGES, (CALC,))
+    assert answer.text == "Let me add."
+    assert [(c.id, c.name, c.arguments, c.signature) for c in answer.tool_calls] == [
+        ("call_1", "calculator", '{"expression":"2+2"}', SIGNATURE),
+        ("abc", "current_time", "{}", None),
+    ]
+    assert SIGNATURE not in repr(answer)
+
+
+def test_the_follow_up_sends_the_call_with_its_signature_and_the_result() -> None:
+    call = ToolCall("call_1", "calculator", '{"expression":"2+2"}', SIGNATURE)
+    other = ToolCall("call_2", "current_time", "{}")
+    chat = [
+        *MESSAGES,
+        Message(Role.ASSISTANT, "Let me add.", tool_calls=(call, other)),
+        Message(Role.TOOL, "<tool_result>4</tool_result>", tool_call_id="call_1"),
+        Message(Role.TOOL, "<tool_result>now</tool_result>", tool_call_id="call_2"),
+    ]
+    assert request_body(chat, (CALC,))["contents"] == [
+        {"role": "user", "parts": [{"text": "SECRET-IN"}]},
+        {
+            "role": "model",
+            "parts": [
+                {"text": "Let me add."},
+                {
+                    "functionCall": {"name": "calculator", "args": {"expression": "2+2"}},
+                    "thoughtSignature": SIGNATURE,
+                },
+                {"functionCall": {"name": "current_time", "args": {}}},
+            ],
+        },
+        {
+            "role": "user",
+            "parts": [
+                {
+                    "functionResponse": {
+                        "name": "calculator",
+                        "response": {"result": "<tool_result>4</tool_result>"},
+                    }
+                },
+                {
+                    "functionResponse": {
+                        "name": "current_time",
+                        "response": {"result": "<tool_result>now</tool_result>"},
+                    }
+                },
+            ],
+        },
+    ]
+
+
+def test_without_tools_offered_earlier_calls_and_results_go_as_text() -> None:
+    call = ToolCall("call_1", "calculator", '{"expression":"2+2"}', SIGNATURE)
+    chat = [
+        *MESSAGES,
+        Message(Role.ASSISTANT, "", tool_calls=(call,)),
+        Message(Role.TOOL, "<tool_result>4</tool_result>", tool_call_id="call_1"),
+    ]
+    body = request_body(chat)
+    assert "tools" not in body and SIGNATURE not in json.dumps(body)
+    assert body["contents"] == [
+        {"role": "user", "parts": [{"text": "SECRET-IN"}]},
+        {"role": "model", "parts": [{"text": "(Asked to use the tool calculator.)"}]},
+        {"role": "user", "parts": [{"text": "<tool_result>4</tool_result>"}]},
+    ]
+
+
+@pytest.mark.parametrize(
+    "part",
+    [
+        {"functionCall": {"name": 5}},
+        {"functionCall": {"name": "x", "args": [1]}},
+        {"functionCall": {"name": "x", "args": {}, "id": 7}},
+        {"functionCall": {"name": "x"}, "thoughtSignature": 5},
+        {"toolCall": {}},
     ],
 )
-def test_tools_are_refused_before_anything_is_sent(extra) -> None:
-    server = Server()
-    arguments = {"messages": MESSAGES, "timeout_seconds": 5, "max_output_tokens": 5} | extra
-    with pytest.raises(ProviderError) as refused:
-        next(provider(server).stream(**arguments))
-    assert refused.value.uncharged
-    assert server.requests == []
+def test_malformed_function_calls_are_errors_that_carry_nothing(part) -> None:
+    with pytest.raises(ProviderError) as caught:
+        complete_with(Server(sse(event(parts=[part], reason="STOP"))), MESSAGES, (CALC,))
+    assert type(caught.value) is ProviderError
+    assert caught.value.__cause__ is None and caught.value.__context__ is None
 
 
 def test_the_environment_cannot_redirect_the_key(monkeypatch) -> None:

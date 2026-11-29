@@ -59,6 +59,7 @@ def worst_case(
         len(call.id.encode())
         + len(call.name.encode())
         + len(call.arguments.encode())
+        + len((call.signature or "").encode())
         + TOKENS_PER_MESSAGE
         for m in messages
         for call in m.tool_calls

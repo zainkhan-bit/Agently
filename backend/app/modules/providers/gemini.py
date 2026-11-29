@@ -28,6 +28,7 @@ from app.modules.providers.contract import (
     Role,
     Stream,
     TextPiece,
+    ToolCall,
     ToolDefinition,
 )
 from app.modules.providers.models import ModelSpec
@@ -96,11 +97,8 @@ class GeminiProvider:
         cancel: threading.Event | None = None,
         tools: Sequence[ToolDefinition] = (),
     ) -> Stream:
-        # Tool calls are not translated for Gemini yet: refused before anything is sent.
-        if tools or any(m.role == Role.TOOL or m.tool_calls for m in messages):
-            raise ProviderError(uncharged=True)
         deadline = time.monotonic() + timeout_seconds
-        url, body = self.request(messages, max_output_tokens)
+        url, body = self.request(messages, max_output_tokens, tools)
         if not self._spec.streaming or timeout_seconds <= 0:
             raise ProviderError(uncharged=True)
         if not _workers.acquire(blocking=False):
@@ -118,20 +116,16 @@ class GeminiProvider:
             call.cancelled.set()
 
     def request(
-        self, messages: Sequence[Message], max_output_tokens: int
+        self,
+        messages: Sequence[Message],
+        max_output_tokens: int,
+        tools: Sequence[ToolDefinition] = (),
     ) -> tuple[str, dict[str, Any]]:
         """The URL and body. Neither holds the key."""
         if not 0 < max_output_tokens <= self._spec.max_output_tokens:
             raise ProviderError(uncharged=True)
         body: dict[str, Any] = {
-            "contents": [
-                {
-                    "role": "model" if m.role == Role.ASSISTANT else "user",
-                    "parts": [{"text": m.content}],
-                }
-                for m in messages
-                if m.role != Role.SYSTEM
-            ],
+            "contents": _contents(messages, native_tools=bool(tools)),
             "generationConfig": {
                 "maxOutputTokens": max_output_tokens,
                 "thinkingConfig": {"thinkingLevel": self._spec.thinking_level},
@@ -142,6 +136,20 @@ class GeminiProvider:
         system = [{"text": m.content} for m in messages if m.role == Role.SYSTEM]
         if system:
             body["systemInstruction"] = {"parts": system}
+        if tools:
+            body["tools"] = [
+                {
+                    "functionDeclarations": [
+                        {
+                            "name": tool.name,
+                            "description": tool.description,
+                            "parameters": _schema(tool.parameters),
+                        }
+                        for tool in tools
+                    ]
+                }
+            ]
+            body["toolConfig"] = {"functionCallingConfig": {"mode": "AUTO"}}
         url = f"{self._base_url}/v1beta/models/{self._spec.name}:streamGenerateContent?alt=sse"
         return url, body
 
@@ -247,6 +255,7 @@ class _Call:
 
 def _read(call: _Call) -> Stream:
     text: list[str] = []
+    calls: list[ToolCall] = []
     usage: Any = None
     finished = False
     while True:
@@ -270,7 +279,8 @@ def _read(call: _Call) -> Stream:
             failure = event
         elif failure is None:
             try:
-                piece, done, counts = _parse(event)
+                piece, done, counts, found = _parse(event, len(calls))
+                calls += found
                 finished = finished or done
                 usage = counts or usage
             except Exception as error:  # noqa: BLE001 - includes any undocumented shape
@@ -283,7 +293,7 @@ def _read(call: _Call) -> Stream:
     tokens = _tokens(usage)
     if not finished or tokens is None:
         raise ProviderError()  # cut off, or of unknown cost
-    yield Completion("".join(text), *tokens)
+    yield Completion("".join(text), *tokens, tool_calls=tuple(calls))
 
 
 class _Cancelled(Exception):
@@ -303,7 +313,110 @@ def _wait(call: _Call) -> Any:
                 raise
 
 
-def _parse(event: dict[str, Any]) -> tuple[str, bool, Any]:
+def _contents(messages: Sequence[Message], *, native_tools: bool) -> list[dict[str, Any]]:
+    """The conversation as Gemini turns. With tools offered, tool calls and results go as
+    function parts, each call with its thought signature. Without, as plain text: no function
+    may be declared then, and the model only needs to read what happened."""
+    turns: list[dict[str, Any]] = []
+    names: dict[str, str] = {}  # which tool each call id asked for
+
+    def add(role: str, parts: list[dict[str, Any]]) -> None:
+        if turns and turns[-1]["role"] == role:
+            turns[-1]["parts"].extend(parts)  # one turn per side, in order
+        else:
+            turns.append({"role": role, "parts": parts})
+
+    for m in messages:
+        if m.role == Role.SYSTEM:
+            continue
+        if m.role == Role.USER:
+            add("user", [{"text": m.content}])
+        elif m.role == Role.ASSISTANT:
+            parts: list[dict[str, Any]] = [{"text": m.content}] if m.content else []
+            for call in m.tool_calls:
+                names[call.id] = call.name
+                if native_tools:
+                    part: dict[str, Any] = {
+                        "functionCall": {"name": call.name, "args": _arguments(call.arguments)}
+                    }
+                    if call.signature:
+                        part["thoughtSignature"] = call.signature
+                    parts.append(part)
+                else:
+                    parts.append({"text": f"(Asked to use the tool {call.name}.)"})
+            add("model", parts or [{"text": ""}])
+        elif native_tools:
+            response = {"name": names.get(m.tool_call_id, ""), "response": {"result": m.content}}
+            add("user", [{"functionResponse": response}])
+        else:
+            add("user", [{"text": m.content}])
+    return turns
+
+
+def _arguments(text: str) -> dict[str, Any]:
+    """The arguments as Gemini sent them: an object, made into text by this adapter."""
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+# The part of JSON schema that Gemini's function declarations take. The server checks the rest.
+_SCHEMA_KEYS = {
+    "type",
+    "description",
+    "enum",
+    "format",
+    "nullable",
+    "minimum",
+    "maximum",
+    "minLength",
+    "maxLength",
+    "minItems",
+    "maxItems",
+    "required",
+}
+
+
+def _schema(schema: Any) -> Any:
+    if not isinstance(schema, dict):
+        return schema
+    reduced = {key: value for key, value in schema.items() if key in _SCHEMA_KEYS}
+    if "properties" in schema:
+        reduced["properties"] = {
+            name: _schema(value) for name, value in schema["properties"].items()
+        }
+    if "items" in schema:
+        reduced["items"] = _schema(schema["items"])
+    return reduced
+
+
+def _function_calls(parts: list[Any], seen: int) -> list[ToolCall]:
+    """The model's function calls, untrusted. A shape this code does not know is an error."""
+    calls = []
+    for part in parts:
+        if "toolCall" in part:
+            raise ProviderError()  # server-side tools were never offered
+        if "functionCall" not in part:
+            continue
+        found = part["functionCall"]
+        name, arguments = found.get("name"), found.get("args", {})
+        signature = part.get("thoughtSignature")
+        call_id = found.get("id") or f"call_{seen + len(calls) + 1}"
+        if not (
+            isinstance(name, str)
+            and isinstance(arguments, dict)
+            and isinstance(call_id, str)
+            and (signature is None or isinstance(signature, str))
+        ):
+            raise ProviderError()
+        text = json.dumps(arguments, ensure_ascii=False, separators=(",", ":"))
+        calls.append(ToolCall(call_id, name, text, signature))
+    return calls
+
+
+def _parse(event: dict[str, Any], seen: int = 0) -> tuple[str, bool, Any, list[ToolCall]]:
     if "error" in event:
         raise _error_for(int(event["error"].get("code", 500)), json.dumps(event).encode())()
     block = event.get("promptFeedback", {}).get("blockReason")
@@ -314,21 +427,21 @@ def _parse(event: dict[str, Any]) -> tuple[str, bool, Any]:
     usage = event.get("usageMetadata")
     candidates = event.get("candidates")
     if not candidates:
-        return "", False, usage
+        return "", False, usage, []
     candidate = candidates[0]
+    parts = candidate.get("content", {}).get("parts", [])
     piece = ""
-    for part in candidate.get("content", {}).get("parts", []):
-        if "functionCall" in part or "toolCall" in part:
-            raise ProviderError()  # no tools were offered
+    for part in parts:
         if not part.get("thought"):
             piece += part.get("text", "")
+    calls = _function_calls(parts, seen)
     reason = candidate.get("finishReason")
     if reason in _REFUSALS:
         logger.warning("gemini refused (answer: %s)", reason)
         raise ProviderRefusedError()
     if reason not in (None, "STOP", "MAX_TOKENS"):
         raise ProviderError()
-    return piece, reason is not None, usage
+    return piece, reason is not None, usage, calls
 
 
 def _tokens(usage: Any) -> tuple[int, int] | None:

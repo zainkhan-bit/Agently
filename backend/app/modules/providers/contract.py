@@ -23,6 +23,8 @@ class ToolCall:
     id: str
     name: str = field(repr=False)
     arguments: str = field(repr=False)  # JSON text, unchecked
+    # Opaque to everyone but the adapter that made it, which must send it back with the call.
+    signature: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)

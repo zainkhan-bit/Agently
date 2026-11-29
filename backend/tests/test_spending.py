@@ -123,6 +123,9 @@ def test_the_worst_case_counts_tool_calls_results_and_tools_offered() -> None:
     answered = [*asked, Message(Role.TOOL, "y" * 500, tool_call_id="1")]
     assert worst_case(LITE, asked, TOKENS) >= plain + (100 + 1_000 + 100) * 300
     assert worst_case(LITE, answered, TOKENS) >= worst_case(LITE, asked, TOKENS) + 500 * 300
+    signed = ToolCall("1", "echo", call.arguments, "s" * 2_000)
+    asked_signed = [*MESSAGES, Message(Role.ASSISTANT, "", tool_calls=(signed,))]
+    assert worst_case(LITE, asked_signed, TOKENS) == worst_case(LITE, asked, TOKENS) + 2_000 * 300
     offered = worst_case(LITE, MESSAGES, TOKENS, (TOOL,))
     assert offered >= plain + (len('["echo", "Repeats text.", {"type": "object"}]') + 100) * 300
 
