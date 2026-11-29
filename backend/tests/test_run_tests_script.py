@@ -89,6 +89,7 @@ def test_the_isolation_matrix_runs_as_its_parts_after_the_other_files(script) ->
         ("tests/test_tenant_isolation.py", "-k", "part_conversations"),
         ("tests/test_tenant_isolation.py", "-k", "part_knowledge"),
         ("tests/test_tenant_isolation.py", "-k", "part_memory"),
+        ("tests/test_tenant_isolation.py", "-k", "part_tools"),
     ]
 
 

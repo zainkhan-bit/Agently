@@ -45,6 +45,9 @@
       "backend/tests/test_spending.py",
       "backend/tests/test_tenant_isolation.py",
       "backend/tests/test_throttle.py",
+      "backend/tests/test_tool_calls_schema.py",
+      "backend/tests/test_tools_api.py",
+      "backend/tests/test_tools_registry.py",
       "backend/tests/test_workspace_concurrency.py",
       "backend/tests/test_workspaces_api.py",
       "backend/tests/test_write_timeouts.py"

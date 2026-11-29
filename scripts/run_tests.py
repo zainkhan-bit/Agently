@@ -22,7 +22,7 @@ VENV = ROOT / "backend" / ".venv"
 BATCH = 6
 ISOLATION = "tests/test_tenant_isolation.py"
 # The parts of PARTS in that file (a test checks). The first also runs the tests outside them.
-ISOLATION_PARTS = ("workspaces", "agents", "conversations", "knowledge", "memory")
+ISOLATION_PARTS = ("workspaces", "agents", "conversations", "knowledge", "memory", "tools")
 
 
 def isolation_selections() -> list[str]:

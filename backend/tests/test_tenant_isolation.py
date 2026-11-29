@@ -107,13 +107,15 @@ PRIVATE_MATRIX = [(verb, path) for verb, path in MATRIX if _parameters(path) - S
 GET_PATHS = [path for verb, path in MATRIX if verb == "GET"]
 
 # The parts, in the order scripts/run_tests.py runs them. Workspaces also takes the rest.
-PARTS = ("workspaces", "agents", "conversations", "knowledge", "memory")
+PARTS = ("workspaces", "agents", "conversations", "knowledge", "memory", "tools")
 
 
 def part_of(path: str) -> str:
     """The route group of a path: the most specific one wins."""
     if "/memory" in path or path.endswith("/remember"):
         return "memory"
+    if "/tools" in path:
+        return "tools"
     if "/conversations" in path:
         return "conversations"
     if "/sources" in path or "/knowledge" in path:
@@ -209,6 +211,7 @@ def test_matrix_covers_the_known_endpoints() -> None:
     assert set(NESTED_SWAPS) >= {
         (verb, note, name) for verb in ("PATCH", "DELETE") for name in ("agent_id", "note_id")
     }
+    assert ("GET", f"{one}/tools") in set(MATRIX)
     search = ("POST", f"{agent}/knowledge/search")
     assert search in set(MATRIX)
     assert (*search, "agent_id") in set(OBJECT_SWAPS)

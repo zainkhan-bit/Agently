@@ -4,13 +4,23 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, StrictBool
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictStr,
+)
 from pydantic_core import PydanticCustomError
 
 from app.core.text import Name, check_text, is_blank
+from app.modules.tools.registry import LOW, get_registry
 
 Status = Literal["active", "paused", "archived"]
 INSTRUCTIONS_MAX, PURPOSE_MAX, DESCRIPTION_MAX = 10_000, 500, 1_000
+TOOLS_MAX = 10
 
 
 def _check_instructions(value: str) -> str:
@@ -34,6 +44,21 @@ def _no_model(value: Any) -> None:
         raise PydanticCustomError("model_unavailable", "No models are available yet.")
 
 
+def _check_tools(names: list[str]) -> list[str]:
+    """Only registry tools that need no approval, each once, in a fixed order."""
+    tools = get_registry()
+    for name in names:
+        tool = tools.get(name)
+        if tool is None or tool.risk != LOW:
+            raise PydanticCustomError("tool_unavailable", "This tool cannot be enabled.")
+    return sorted(set(names))
+
+
+ToolNames = Annotated[
+    list[Annotated[StrictStr, Field(max_length=64)]],
+    Field(max_length=TOOLS_MAX),
+    AfterValidator(_check_tools),
+]
 Instructions = Annotated[str, AfterValidator(_check_instructions)]
 Purpose = Annotated[str | None, _optional(PURPOSE_MAX)]
 Description = Annotated[str | None, _optional(DESCRIPTION_MAX)]
@@ -52,6 +77,8 @@ class AgentCreate(BaseModel):
     model: Model = None
     # With documents that do not cover a question: answer from general knowledge, or say so.
     general_answers: StrictBool = False
+    # Registry tools the model may ask for. None by default.
+    tools: ToolNames = []
 
 
 class AgentUpdate(BaseModel):
@@ -66,6 +93,7 @@ class AgentUpdate(BaseModel):
     instructions: Instructions = ""
     model: Model = None
     general_answers: StrictBool = False
+    tools: ToolNames = []
 
     def changes(self) -> dict[str, str | bool | None]:
         return self.model_dump(exclude_unset=True, exclude={"version"})
@@ -89,6 +117,7 @@ class AgentSummary(BaseModel):
 class AgentOut(AgentSummary):
     instructions: str
     general_answers: bool
+    tools: list[str]
 
 
 class Rollback(BaseModel):
@@ -117,6 +146,7 @@ class VersionOut(VersionBase):
     instructions: str
     model: str | None
     general_answers: bool
+    tools: list[str]
 
 
 class VersionPage(BaseModel):

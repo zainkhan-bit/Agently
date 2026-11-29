@@ -53,6 +53,7 @@ def _out(agent: Agent, version: AgentVersion) -> AgentOut:
         **_summary(agent, version).model_dump(),
         instructions=version.instructions,
         general_answers=version.general_answers,
+        tools=version.tools,
     )
 
 
@@ -161,6 +162,7 @@ def get_version(
         instructions=version.instructions,
         model=version.model,
         general_answers=version.general_answers,
+        tools=version.tools,
     )
 
 
