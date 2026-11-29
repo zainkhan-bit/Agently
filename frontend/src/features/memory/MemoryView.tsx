@@ -22,13 +22,11 @@ const textClass = "break-words whitespace-pre-wrap";
 const CONFIRM_WORD = "delete";
 
 type State =
-  | { kind: "loading" }
-  | { kind: "ready"; memory: Memory }
-  | { kind: "error"; message: string };
+  { kind: "loading" } | { kind: "ready"; memory: Memory } | { kind: "error"; message: string };
 
 type Props = { workspaceId: string; agentId: string };
 
-/** The caller's own notes for one agent: nobody else sees them. Nothing changes before the server says so. */
+/** The caller's own notes for one agent; nobody else sees them. Shown as the server has them. */
 export function MemoryView({ workspaceId, agentId }: Props) {
   const router = usePageRouter();
   const { state: agentState, load: loadAgent } = useAgent(workspaceId, agentId);
@@ -39,15 +37,12 @@ export function MemoryView({ workspaceId, agentId }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
-  const [editing, setEditing] = useState<{ id: string; text: string } | null>(
-    null,
-  );
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const [typed, setTyped] = useState("");
 
   const failed = useCallback(
     (caught: unknown, prefix = "") => {
-      if (caught instanceof ApiError && caught.status === 401)
-        router.replace("/login");
+      if (caught instanceof ApiError && caught.status === 401) router.replace("/login");
       else setError(`${prefix}${errorMessage(caught)}`);
     },
     [router],
@@ -59,8 +54,7 @@ export function MemoryView({ workspaceId, agentId }: Props) {
       const { data } = await apiFetch<Memory>(path, { cache: "no-store" });
       setState({ kind: "ready", memory: data });
     } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 401)
-        router.replace("/login");
+      if (caught instanceof ApiError && caught.status === 401) router.replace("/login");
       else setState({ kind: "error", message: errorMessage(caught) });
     }
   }, [path, router]);
@@ -70,11 +64,7 @@ export function MemoryView({ workspaceId, agentId }: Props) {
   }, [load]);
 
   /** Runs one change; the list is read again from the server afterwards. */
-  async function run(
-    change: () => Promise<unknown>,
-    done: string,
-    prefix = "",
-  ): Promise<boolean> {
+  async function run(change: () => Promise<unknown>, done: string, prefix = ""): Promise<boolean> {
     if (busy) return false;
     setBusy(true);
     setError(null);
@@ -110,24 +100,16 @@ export function MemoryView({ workspaceId, agentId }: Props) {
     if (!editing) return;
     const saved = await run(
       () =>
-        apiSend<Note>(
-          "PATCH",
-          `${path}/notes/${encodeURIComponent(editing.id)}`,
-          {
-            text: editing.text,
-          },
-        ),
+        apiSend<Note>("PATCH", `${path}/notes/${encodeURIComponent(editing.id)}`, {
+          text: editing.text,
+        }),
       "The note was changed.",
     );
     if (saved) setEditing(null);
   }
 
   async function remove(note: Note) {
-    if (
-      !window.confirm(
-        "Delete this note? The agent stops seeing it from your next message.",
-      )
-    ) {
+    if (!window.confirm("Delete this note? The agent stops seeing it from your next message.")) {
       return;
     }
     await run(
@@ -154,16 +136,13 @@ export function MemoryView({ workspaceId, agentId }: Props) {
   async function toggle(enabled: boolean) {
     await run(
       () => apiSend<Memory>("PUT", `${path}/settings`, { enabled }),
-      enabled
-        ? "Memory is on."
-        : "Memory is off. Your notes are kept but not used.",
+      enabled ? "Memory is on." : "Memory is off. Your notes are kept but not used.",
     );
   }
 
   if (agentState.kind === "loading") return <p role="status">Loading…</p>;
   if (agentState.kind === "workspace missing") return <WorkspaceMissing />;
-  if (agentState.kind === "missing")
-    return <AgentMissing workspaceId={workspaceId} />;
+  if (agentState.kind === "missing") return <AgentMissing workspaceId={workspaceId} />;
   if (agentState.kind === "error") {
     return <ErrorRetry message={agentState.message} onRetry={loadAgent} />;
   }
@@ -172,20 +151,16 @@ export function MemoryView({ workspaceId, agentId }: Props) {
 
   return (
     <div className="flex flex-col gap-6">
-      <Link
-        href={agentPath(workspaceId, agentId)}
-        className="self-start underline"
-      >
+      <Link href={agentPath(workspaceId, agentId)} className="self-start underline">
         Back to {agent.name}
       </Link>
       <PageHeading title={`Memory for ${agent.name}`} className={textClass}>
         Your memory for {agent.name}
       </PageHeading>
       <p>
-        Short notes about you that this agent keeps in mind in every
-        conversation, such as how you like answers. Only you can see them,
-        change them or delete them: nobody else in the workspace can, owners
-        included.
+        Short notes about you that this agent keeps in mind in every conversation, such as how you
+        like answers. Only you can see them, change them or delete them: nobody else in the
+        workspace can, owners included.
       </p>
       {notice && (
         <p role="note" id="memory-notice" className="font-semibold">
@@ -197,9 +172,7 @@ export function MemoryView({ workspaceId, agentId }: Props) {
       </p>
       {error && <p role="alert">{error}</p>}
       {state.kind === "loading" && <p>Loading your notes…</p>}
-      {state.kind === "error" && (
-        <ErrorRetry message={state.message} onRetry={load} />
-      )}
+      {state.kind === "error" && <ErrorRetry message={state.message} onRetry={load} />}
       {state.kind === "ready" && (
         <Ready
           memory={state.memory}
@@ -271,11 +244,7 @@ function Ready(props: ReadyProps) {
         </button>
       </section>
 
-      <form
-        onSubmit={props.onAdd}
-        className="flex flex-col gap-2"
-        aria-labelledby="add-heading"
-      >
+      <form onSubmit={props.onAdd} className="flex flex-col gap-2" aria-labelledby="add-heading">
         <h2 id="add-heading" className="font-semibold">
           Add a note
         </h2>
@@ -290,8 +259,8 @@ function Ready(props: ReadyProps) {
           onChange={(event) => props.setDraft(event.target.value)}
         />
         <p id="memory-count" className="text-sm">
-          {props.draft.length} of {memory.max_chars} characters ·{" "}
-          {memory.notes.length} of {memory.max_notes} notes
+          {props.draft.length} of {memory.max_chars} characters · {memory.notes.length} of{" "}
+          {memory.max_notes} notes
           {full && ". Delete a note to add another."}
           {!memory.enabled && ". Turn memory on to add notes."}
         </p>
@@ -311,8 +280,8 @@ function Ready(props: ReadyProps) {
         </h2>
         {memory.notes.length === 0 && (
           <p>
-            No notes yet. Write one above, or use “Remember this” under one of
-            your messages in a chat with this agent.
+            No notes yet. Write one above, or use “Remember this” under one of your messages in a
+            chat with this agent.
           </p>
         )}
         {memory.notes.length > 0 && (
@@ -320,13 +289,8 @@ function Ready(props: ReadyProps) {
             {memory.notes.map((note, index) => (
               <li key={note.id} className="flex flex-col gap-1">
                 {editing?.id === note.id ? (
-                  <form
-                    onSubmit={props.onSaveEdit}
-                    className="flex flex-col gap-2"
-                  >
-                    <label htmlFor={`edit-${note.id}`}>
-                      Edit note {index + 1}
-                    </label>
+                  <form onSubmit={props.onSaveEdit} className="flex flex-col gap-2">
+                    <label htmlFor={`edit-${note.id}`}>Edit note {index + 1}</label>
                     <textarea
                       id={`edit-${note.id}`}
                       value={editing.text}
@@ -340,11 +304,7 @@ function Ready(props: ReadyProps) {
                       }
                     />
                     <div className="flex gap-2">
-                      <button
-                        type="submit"
-                        aria-disabled={busy}
-                        className={buttonClass}
-                      >
+                      <button type="submit" aria-disabled={busy} className={buttonClass}>
                         Save
                       </button>
                       <button
@@ -381,9 +341,7 @@ function Ready(props: ReadyProps) {
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        onClick={() =>
-                          props.setEditing({ id: note.id, text: note.text })
-                        }
+                        onClick={() => props.setEditing({ id: note.id, text: note.text })}
                         aria-label={`Edit note ${index + 1}`}
                         className={buttonClass}
                       >
@@ -416,8 +374,8 @@ function Ready(props: ReadyProps) {
             Delete all notes
           </h2>
           <label htmlFor="delete-all-confirm">
-            This deletes all {memory.notes.length} of your notes for this agent
-            for good. Type {CONFIRM_WORD} to confirm.
+            This deletes all {memory.notes.length} of your notes for this agent for good. Type{" "}
+            {CONFIRM_WORD} to confirm.
           </label>
           <input
             id="delete-all-confirm"

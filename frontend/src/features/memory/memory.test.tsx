@@ -1,10 +1,4 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentView } from "@/features/agents/AgentView";
@@ -42,10 +36,7 @@ const note = (id: string, text: string, more: Partial<Note> = {}): Note => ({
 });
 
 let memory: Memory;
-let routes: Record<
-  string,
-  (init?: RequestInit) => Response | Promise<Response>
->;
+let routes: Record<string, (init?: RequestInit) => Response | Promise<Response>>;
 const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
   const key = `${init?.method ?? "GET"} ${url.split("?")[0]}`;
   const route = routes[key];
@@ -73,8 +64,7 @@ beforeEach(() => {
   vi.stubGlobal("confirm", confirmMock);
   memory = { enabled: true, max_notes: 30, max_chars: 300, notes: [] };
   routes = {
-    "GET /api/workspaces/w1": () =>
-      Response.json({ id: "w1", name: "Team", role: "member" }),
+    "GET /api/workspaces/w1": () => Response.json({ id: "w1", name: "Team", role: "member" }),
     [`GET ${AGENT}`]: () => Response.json(agent),
     "GET /api/workspaces/w1/agent-builder": () =>
       Response.json({ available: true, disclosure: "gemini_free" }),
@@ -99,21 +89,13 @@ describe("memory", () => {
 
   it("explains the empty state, shows the provider notice and starts on", async () => {
     await view();
-    expect(await screen.findByText(/No notes yet/)).toHaveTextContent(
-      "Remember this",
-    );
+    expect(await screen.findByText(/No notes yet/)).toHaveTextContent("Remember this");
     expect(screen.getByRole("note")).toHaveTextContent(
       "Your notes are sent with every message you send to this agent. They are sent to Google Gemini. Google may use them",
     );
-    expect(screen.getByRole("note")).toHaveTextContent(
-      "Don't include personal or confidential",
-    );
-    expect(
-      screen.getByRole("heading", { name: "Memory is on" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/0 of 300 characters · 0 of 30 notes/),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent("Don't include personal or confidential");
+    expect(screen.getByRole("heading", { name: "Memory is on" })).toBeInTheDocument();
+    expect(screen.getByText(/0 of 300 characters · 0 of 30 notes/)).toBeInTheDocument();
   });
 
   it("adds a note and shows it only after the server saved it", async () => {
@@ -126,12 +108,8 @@ describe("memory", () => {
       target: { value: "prefers bullet points" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save note" }));
-    expect(
-      await screen.findByText("prefers bullet points"),
-    ).toBeInTheDocument();
-    expect(sent("POST", `${MEMORY}/notes`)).toEqual([
-      { text: "prefers bullet points" },
-    ]);
+    expect(await screen.findByText("prefers bullet points")).toBeInTheDocument();
+    expect(sent("POST", `${MEMORY}/notes`)).toEqual([{ text: "prefers bullet points" }]);
     expect(screen.getByLabelText("Note")).toHaveValue("");
     expect(screen.getByRole("status")).toHaveTextContent("The note was saved.");
   });
@@ -148,9 +126,7 @@ describe("memory", () => {
       target: { value: "card 4111" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save note" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "This looks like a card number.",
-    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("This looks like a card number.");
     expect(screen.getByLabelText("Note")).toHaveValue("card 4111");
     expect(screen.getByText(/No notes yet/)).toBeInTheDocument();
   });
@@ -187,12 +163,8 @@ describe("memory", () => {
       return new Response(null, { status: 204 });
     };
     await view();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Delete note 1" }),
-    );
-    await waitFor(() =>
-      expect(screen.queryByText("gone soon")).not.toBeInTheDocument(),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Delete note 1" }));
+    await waitFor(() => expect(screen.queryByText("gone soon")).not.toBeInTheDocument());
     expect(confirmMock).toHaveBeenCalled();
   });
 
@@ -203,12 +175,8 @@ describe("memory", () => {
       return Response.json(memory);
     };
     await view();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Turn memory off" }),
-    );
-    expect(
-      await screen.findByRole("heading", { name: "Memory is off" }),
-    ).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Turn memory off" }));
+    expect(await screen.findByRole("heading", { name: "Memory is off" })).toBeInTheDocument();
     expect(sent("PUT", `${MEMORY}/settings`)).toEqual([{ enabled: false }]);
     expect(screen.getByLabelText("Note")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Save note" })).toBeDisabled();
@@ -254,13 +222,12 @@ describe("memory", () => {
   });
 
   it("links a note to the conversation it was saved from", async () => {
-    memory.notes = [
-      note("n1", "from chat", { from_conversation: "c9", from_sequence: 1 }),
-    ];
+    memory.notes = [note("n1", "from chat", { from_conversation: "c9", from_sequence: 1 })];
     await view();
-    expect(
-      await screen.findByRole("link", { name: "a conversation" }),
-    ).toHaveAttribute("href", "/workspaces/w1/agents/a1/conversations/c9");
+    expect(await screen.findByRole("link", { name: "a conversation" })).toHaveAttribute(
+      "href",
+      "/workspaces/w1/agents/a1/conversations/c9",
+    );
   });
 
   it("shows note text as text, never as markup", async () => {
