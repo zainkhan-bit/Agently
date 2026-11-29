@@ -9,6 +9,7 @@ When DATABASE_URL is unset (or empty), DB tests are skipped and the run ends wit
 one-line summary so a skip is never mistaken for a pass.
 """
 
+import os
 import socket
 from collections.abc import Iterator
 from pathlib import Path
@@ -105,11 +106,28 @@ def pytest_unconfigure(config: pytest.Config) -> None:
         db_utils.unlock_test_run(lock)
 
 
+# Set in CI: a run in which any test was skipped fails, so a missing database can never pass.
+REQUIRE_DATABASE_TESTS = "REQUIRE_DATABASE_TESTS"
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    if os.environ.get(REQUIRE_DATABASE_TESTS) != "1":
+        return
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    skipped = len(reporter.stats.get("skipped", [])) if reporter is not None else 0
+    if skipped or session.config.stash.get(_skipped_db_tests_key, 0):
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
 def pytest_terminal_summary(terminalreporter, exitstatus, config: pytest.Config) -> None:
     skipped = config.stash.get(_skipped_db_tests_key, 0)
     if skipped:
         terminalreporter.write_line(
             f"{skipped} database tests SKIPPED: {SKIP_REASON}", red=True, bold=True
+        )
+    if os.environ.get(REQUIRE_DATABASE_TESTS) == "1" and terminalreporter.stats.get("skipped"):
+        terminalreporter.write_line(
+            f"FAILED: tests were skipped and {REQUIRE_DATABASE_TESTS}=1", red=True, bold=True
         )
 
 

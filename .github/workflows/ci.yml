@@ -1,0 +1,86 @@
+# The checks the owner runs locally, on every push and pull request to main.
+# No secrets: the database password below belongs to the throwaway service container, and the
+# model provider is the mock. Real-provider checks are scripts, never run here.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        # 15 or newer: message_sources uses ON DELETE SET NULL (source_id).
+        image: postgres:17
+        env:
+          POSTGRES_USER: agently
+          POSTGRES_PASSWORD: agently-ci
+          POSTGRES_DB: agently
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U agently"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql+psycopg://agently:agently-ci@localhost:5432/agently
+      ENVIRONMENT: test
+      MODEL_PROVIDER: mock
+      # A skipped test fails the run: a missing database can never look like a pass.
+      REQUIRE_DATABASE_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+            backend/constraints.txt
+      - name: Install
+        working-directory: backend
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -r requirements-dev.txt -c constraints.txt
+      - name: Lint
+        working-directory: backend
+        run: .venv/bin/ruff check .
+      - name: Format
+        working-directory: backend
+        run: .venv/bin/ruff format --check .
+      - name: Tests (in batches, then the isolation parts, one process each)
+        run: python scripts/run_tests.py backend/tests/test_*.py
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
