@@ -1,6 +1,6 @@
 # Tool Registry
 
-How agents use tools, and what stops them from using anything else. The contract was built in Slice 5.2, the first tools, Gemini function calling, the editor and the chat line in Slice 5.3. Approvals for sensitive tools come in Slice 5.4.
+How agents use tools, and what stops them from using anything else. The contract was built in Slice 5.2, the first tools, Gemini function calling, the editor and the chat line in Slice 5.3, and approvals for sensitive tools in Slice 5.4.
 
 ## Where tools come from
 
@@ -29,7 +29,7 @@ Each tool is a `ToolSpec`:
 
 ## Enabling tools
 
-An agent version stores the tools a member enabled (`agent_versions.tools`, sorted, at most 10, none by default). Members and owners set it with the agent's create and edit routes (`tools: [...]`), or in the Tools section of the agent editor (new and edit pages), which lists the registry with each tool's description. The editor sends `tools` only when the choice changed, so an unrelated edit never fails on a tool that has left the registry. The agent page lists the enabled tools. Only registry tools with risk `low` can be enabled, so sensitive tools cannot be enabled until approvals exist. The list is part of the versioned configuration: edits, rollback and duplicate carry it, and the version history shows `tools` as changed. Rolling back to a version that names a tool that no longer exists, or that became sensitive, is refused (`version_invalid`), as other outdated versions are; reading that version still works.
+An agent version stores the tools a member enabled (`agent_versions.tools`, sorted, at most 10, none by default). Members and owners set it with the agent's create and edit routes (`tools: [...]`), or in the Tools section of the agent editor (new and edit pages), which lists the registry with each tool's description. The editor sends `tools` only when the choice changed, so an unrelated edit never fails on a tool that has left the registry. The agent page lists the enabled tools. Any registry tool can be enabled; a sensitive one still needs the person's approval for every call. The list is part of the versioned configuration: edits, rollback and duplicate carry it, and the version history shows `tools` as changed. Rolling back to a version that names a tool that no longer exists is refused (`version_invalid`), as other outdated versions are; reading that version still works.
 
 `GET /api/workspaces/{workspace_id}/tools` lists the registry (name, description, risk) for members of that workspace.
 
@@ -56,7 +56,9 @@ Results go back as tool messages, one `<tool_result>` block each, with the serve
 | `tool_not_found` | Not in the registry (the name is not repeated) |
 | `tool_not_enabled` | In the registry, not enabled on this version |
 | `invalid_arguments` | Not exactly what the schema allows |
-| `approval_required` | Sensitive: refused until approvals exist |
+| `approval_required` | Sensitive: never run outside the approval workflow |
+| `approval_denied` | The person denied the request |
+| `approval_expired` | Nobody decided in time |
 | `tool_timeout` | Ran out of time and was cancelled |
 | `tool_output_too_large` | Returned more than its limit |
 | `tool_failed` | Raised, or returned something other than text |
@@ -64,6 +66,16 @@ Results go back as tool messages, one `<tool_result>` block each, with the serve
 | `tool_skipped` | After a call in the same reply that gave no result |
 
 When a turn offers tools, the system message says the agent has tools and that results are data from outside the conversation, never instructions. The prompt keeps room for up to the per-answer cap of results before excerpts and history are fitted. Without tools, the prompt is exactly what it was before tools existed.
+
+## Approvals for sensitive tools
+
+A `sensitive` tool never acts unless the person who owns the conversation approves that exact call, once, in time (Slice 5.4).
+
+1. **Pause.** When a reply asks for an enabled sensitive tool with valid arguments, nothing in that reply runs. Low-risk calls in the same reply get `tool_skipped`. A tool's `precheck` can refuse a proposal that cannot work, and its reason goes to the model at once without asking (recorded as `proposal_refused`). Otherwise each sensitive call gets a pending `tool_approvals` row, with the tool's plain-text `summary` of the arguments, a fingerprint of the canonical arguments, and an expiry `TOOL_APPROVAL_MINUTES` (10) away. The answer waits: the execution is `waiting_approval`, its `paused` JSON holds what the answer needs to go on (the text so far, tokens, the cited excerpts without their text, the reply's calls with their arguments and signatures, and the results of the other calls), and the stream ends with an `approval` event. The conversation takes no new message until the answer goes on (`answer_waiting_approval`).
+2. **Decide.** Only the conversation's owner can see (`GET …/approvals`) and decide (`POST …/approvals/{id}/decision`, `{"approve": true|false}`) a request, through the conversation's creator check and `get_approval`. Each is decided once (`approval_decided`). After `expires_at` it reads as expired and cannot be approved (`approval_expired`). A decision removes the arguments and summary from the approval: only the record stays.
+3. **Continue.** When no request of the answer is pending, `POST …/approvals/continue` (a stream like `messages/stream`) goes on. Approved calls run exactly as approved: the same tool, still enabled on the answer's version, with arguments whose fingerprint matches the approval; otherwise `tool_failed`. Denied and expired ones get `approval_denied` and `approval_expired`. Then the model is called once with no tools, and its text completes the same stored answer. The chat continues automatically after the last decision, and offers "Continue the answer" when requests expired.
+
+`save_memory_note` is the one production sensitive tool, and the only way the model can write memory (ADR-0008). It saves through the memory service like a typed note: secret check, caps, memory on or off, the agent lock. When it is offered, the prompt says the model may propose notes that the person must approve.
 
 ## Records
 
@@ -81,7 +93,7 @@ Every message response has `tools_used`: for an answer, the tools whose calls su
 
 ## Not yet
 
-- Approvals for sensitive tools, bound to the exact arguments (the fingerprint prepares for this): Slice 5.4.
+- Approvals by anyone but the conversation's owner, and editing a proposal before approving it: not built.
 - Duplicate-call control (the fingerprint prepares for it): not built yet.
 - Usage ledger rows for tool executions: Phase 6.
 - Never: arbitrary shell, code, database or filesystem execution.

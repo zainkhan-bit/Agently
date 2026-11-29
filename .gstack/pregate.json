@@ -3,6 +3,7 @@
   "dependencies": {
     "backend/**": [
       "backend/tests/test_agent_builder.py",
+      "backend/tests/test_approvals_check_script.py",
       "backend/tests/test_agent_concurrency.py",
       "backend/tests/test_agent_versions.py",
       "backend/tests/test_agents_api.py",
