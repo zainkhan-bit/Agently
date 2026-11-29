@@ -62,9 +62,14 @@ def get_conversation(conversation: OwnConversation) -> ConversationOut:
 
 @router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_conversation(
-    conversation: OwnConversation, agent: AgentInWorkspace, context: MemberContext, db: Db
+    conversation: OwnConversation,
+    agent: AgentInWorkspace,
+    context: MemberContext,
+    db: Db,
+    delete_notes: bool = False,
 ) -> None:
-    service.delete_conversation(db, context, agent.id, conversation.id)
+    """With ``delete_notes``, also the caller's memory notes saved from this conversation."""
+    service.delete_conversation(db, context, agent.id, conversation.id, delete_notes=delete_notes)
 
 
 @router.get("/{conversation_id}/messages")

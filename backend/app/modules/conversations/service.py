@@ -28,6 +28,7 @@ from app.modules.conversations.models import (
 from app.modules.conversations.schemas import MessageOut, SourceOut
 from app.modules.knowledge.models import KnowledgeSource
 from app.modules.knowledge.retrieval import Excerpt
+from app.modules.memory import service as memory
 from app.modules.workspaces.service import WorkspaceContext
 
 MESSAGE_PAGE = 50
@@ -87,10 +88,18 @@ def create_conversation(
 
 
 def delete_conversation(
-    db: Session, context: WorkspaceContext, agent_id: uuid.UUID, conversation_id: uuid.UUID
+    db: Session,
+    context: WorkspaceContext,
+    agent_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    *,
+    delete_notes: bool = False,
 ) -> None:
     """Delete permanently, also when the agent is paused or archived."""
     lock_agent(db, context, agent_id)
+    if delete_notes:
+        # Otherwise the notes stay and only lose their link back (the key empties it).
+        memory.delete_notes_from(db, context, agent_id, conversation_id)
     deleted = db.execute(
         delete(Conversation)
         .where(Conversation.id == conversation_id, *_own(context, agent_id))
