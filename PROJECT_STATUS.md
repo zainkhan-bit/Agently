@@ -1,7 +1,7 @@
 # Project Status — Agently
 
 **Current milestone:** Phase 5 in progress: Phase 5 is done: Slices 5.1 (memory), 5.2 (tool registry contract), 5.3 (first tools: calculator and current time, Gemini function calling) and 5.4 (approvals for sensitive tools) (2026-11-29). Retrieval uses PostgreSQL full-text search until pgvector is installed (ADR-0007)
-**Next smallest task:** Phase 6, Slice 6.4 — Automated CI (the owner asked for it next)
+**Next smallest task:** Phase 6, the remaining slices (usage ledger, activity history, observability, security review). CI (Slice 6.4) runs on every push and pull request to `main`
 
 ## Must fix before any deployment
 
@@ -172,7 +172,7 @@ Real check: `backend/scripts/knowledge_check.py` against a temporary server with
 
 ## Phase 5 exit gate
 
-Checked 2026-11-29, after Slice 5.4. **The gate passes locally.** It used real Gemini checks within each slice's pre-approved maximum: memory 2 calls, tools 3, approvals 2. There is no CI yet, so nothing re-runs these automatically (Slice 6.4 adds it).
+Checked 2026-11-29, after Slice 5.4. **The gate passes locally.** It used real Gemini checks within each slice's pre-approved maximum: memory 2 calls, tools 3, approvals 2. CI (Slice 6.4) now re-runs the automated tests on every push and pull request to `main`; the real-provider and browser checks are not part of it.
 
 | Gate (`AGENT_BUILD_GUIDE.md`, `docs/ROADMAP.md`) | Result | Proof |
 |---|---|---|
@@ -892,3 +892,24 @@ Checked 2026-11-29, after Slice 5.4. **The gate passes locally.** It used real G
   - Approvals are decided only by the conversation's owner; editing a proposal before approving is not possible (deny and ask again).
 - **Commit / push:** commits on `slice-5.4` plus this status update, merged into `main` and pushed; branch `slice-5.4` deleted.
 - **Next smallest task:** Phase 5 exit gate, then Phase 6 (Slice 6.4, automated CI, as the owner asked)
+
+### Slice 6.4 — Automated CI (GitHub Actions)
+- **Date:** 2026-11-29
+- **What changed:** `.github/workflows/ci.yml` runs on every push and pull request to `main`, with read-only permissions and no secrets.
+  - **Backend job.** PostgreSQL 17 as a service container; `ruff check .` and `ruff format --check .`; every backend test through `scripts/run_tests.py`, so the batches and the six isolation parts run one process each, as locally. `REQUIRE_DATABASE_TESTS=1` (new, in `backend/tests/conftest.py`, with a test) fails the run if any test is skipped, so a missing database can never look like a pass.
+  - **Frontend job.** `npm ci`, lint, typecheck, tests and build.
+  - **No real provider.** The model provider is the mock (the tests force no provider at all), and real-provider checks are scripts that CI never runs.
+- **Decisions (owner, 2026-11-29, autonomous-run brief):** push and pull request to `main`; a PostgreSQL service container; backend lint, format and chunked tests including the isolation parts; fail if database tests are skipped; frontend lint, typecheck, test and build; no secrets; mock provider only; up to 3 attempts at CI-environment fixes.
+- **Assumptions (taken without the owner):** PostgreSQL 17 (15 or newer is required; the local server is 18.6), Python 3.14 and Node 24 as on the development machine; `ENVIRONMENT=development` as in a local run; a run on `main` is never cancelled by a newer push, only a pull request's is; any skipped test fails CI (no test skips on purpose today).
+- **Plan:** `docs/plans/2026-11-29-2330-feat-automated-ci-plan.md`.
+- **First runs:**
+
+| Run | Result | Notes |
+|---|---|---|
+| 46297299105 | FAIL (backend), frontend PASS | Linux found two real problems, both fixed in `51e1dc1`. The worker swept orphaned knowledge files only after the monotonic clock passed ten minutes, which on a freshly started machine is not at start. The memory-limit test read a tiny file that fits in memory the process already has, so on Linux the 1 MB limit was never reached; it now reads 1.5 MB (below the text limit) and expects `text_too_long` on every system |
+| 46299039780 | PASS (backend and frontend) | Backend: lint, format, 11 batches and the 6 isolation parts, nothing skipped. Frontend: 290 tests, lint, typecheck, build |
+
+- **Review:** one independent Claude reviewer, reading only: no P0 or P1. Applied: run as a local run does (`ENVIRONMENT=development`), and never cancel a run on `main`. Not changed (P3, recorded): actions are pinned by tag, not commit SHA; typecheck runs without the gitignored `next-env.d.ts` (fine today, would break on a CSS module or image import); the guard fails on any skipped test, not only database tests.
+- **Known limitations:** `uvloop`, pulled in on Linux by `uvicorn[standard]`, is not pinned in `constraints.txt`, which was made on Windows. CI is a check only: there is still no deployment, backups or monitoring.
+- **Commit / push:** on `main`, pushed; branch `slice-6.4` deleted.
+- **Next smallest task:** the rest of Phase 6 (usage ledger, activity history, observability, security review), and the items under "Must fix before any deployment"
