@@ -218,6 +218,7 @@ def test_matrix_covers_the_known_endpoints() -> None:
     asks = f"{chat}/approvals"
     decision = ("POST", f"{asks}/{{approval_id}}/decision")
     approval_routes = {("GET", asks), ("POST", f"{asks}/continue"), decision}
+    approval_routes.add(("POST", f"{asks}/discard"))
     assert set(MATRIX) >= approval_routes
     assert set(PRIVATE_MATRIX) >= approval_routes
     assert set(NESTED_SWAPS) >= {
@@ -482,7 +483,10 @@ VALID_BODIES = (
 # Routes whose owner, in the fixture's state, gets a refusal that still proves the objects were
 # found and are theirs: outsiders get 404 instead. Continuing needs an answer that waits, and a
 # waiting answer would block the message routes the same fixture tests.
-REACHED_CONFLICTS = {"/approvals/continue": "nothing_waiting"}
+REACHED_CONFLICTS = {
+    "/approvals/continue": "nothing_waiting",
+    "/approvals/discard": "nothing_waiting",
+}
 
 
 def _reached(path: str, response) -> bool:

@@ -62,9 +62,12 @@ class Execution(UUIDPrimaryKeyMixin, Base):
             f"(status IN ('{RUNNING}', '{WAITING}')) = (finished_at IS NULL)",
             name="finished_unless_running",
         ),
-        # What a paused answer needs to go on, kept only while it waits.
+        # What a paused answer needs to go on: always while it waits, kept while it goes on (so a
+        # failed continuation can wait again), and never once it has ended.
         CheckConstraint(
-            f"(status = '{WAITING}') = (paused IS NOT NULL)", name="paused_when_waiting"
+            f"(status = '{WAITING}' AND paused IS NOT NULL) OR status = '{RUNNING}' "
+            "OR paused IS NULL",
+            name="paused_when_waiting",
         ),
         # One paused answer at a time.
         Index(

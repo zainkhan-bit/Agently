@@ -80,6 +80,8 @@ def _save(context: ToolContext, arguments: Note) -> str:
         member = _context(db, context)
         if member is None:
             return "Error: the note could not be saved"
+        if context.cancel.is_set():
+            return "Error: the note could not be saved"
         try:
             _memory().create_note(db, member, context.agent_id, arguments.text)
         except AppError as error:
@@ -97,7 +99,7 @@ SAVE_MEMORY_NOTE = ToolSpec(
     ),
     arguments=Note,
     risk=SENSITIVE,
-    timeout_seconds=5,
+    timeout_seconds=10,  # above the 5 s wait for the agent lock, so a save never outlives it
     max_output_chars=200,
     handler=_save,
     summary=lambda arguments: f"Save this note to your memory: {arguments.text}",

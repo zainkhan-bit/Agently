@@ -24,7 +24,7 @@ from app.modules.identity import throttle
 from app.modules.identity.dependencies import CurrentUser, Db
 from app.modules.providers.selection import CurrentProvider, check_disclosure
 from app.modules.runtime import approvals, service
-from app.modules.runtime.models import Execution
+from app.modules.runtime.models import WAITING, Execution
 from app.modules.tools.models import ToolApproval
 from app.modules.workspaces.dependencies import MemberContext
 
@@ -61,6 +61,7 @@ class ApprovalOut(BaseModel):
     created_at: UtcDatetime
     message_sequence: int  # the person's message whose answer asked for it
     answer_sequence: int | None  # that answer, once stored
+    waiting: bool  # that answer waits now: to decide, then continue or discard
 
 
 class AnswerOut(BaseModel):
@@ -71,6 +72,8 @@ class AnswerOut(BaseModel):
 
 class ApprovalList(BaseModel):
     items: list[ApprovalOut]
+    # What the answer that waits had shown before it paused; None when nothing waits.
+    waiting_text: str | None = Field(default=None, repr=False)
 
 
 class Decision(BaseModel):
@@ -91,6 +94,7 @@ def _approval(approval: ToolApproval, execution: Execution) -> ApprovalOut:
         created_at=approval.created_at,
         message_sequence=execution.message_sequence,
         answer_sequence=execution.answer_sequence,
+        waiting=execution.status == WAITING,
     )
 
 
@@ -315,7 +319,24 @@ def list_approvals(conversation: OwnConversation, context: MemberContext, db: Db
     """This conversation's sensitive tool calls, oldest first: pending ones to decide, and the
     outcome of decided ones."""
     rows = approvals.list_approvals(db, context, conversation.id)
-    return ApprovalList(items=[_approval(approval, execution) for approval, execution in rows])
+    waiting = next((e for _, e in rows if e.status == WAITING and e.paused is not None), None)
+    text = None
+    if waiting is not None:
+        shown = waiting.paused.get("shown")
+        text = shown if shown is not None else waiting.paused.get("text")
+    return ApprovalList(
+        items=[_approval(approval, execution) for approval, execution in rows],
+        waiting_text=text,
+    )
+
+
+@router.post("/approvals/discard", status_code=status.HTTP_204_NO_CONTENT)
+def discard_answer(
+    conversation: OwnConversation, agent: AgentInWorkspace, context: MemberContext, db: Db
+) -> None:
+    """Give up the answer that waits: nothing more runs, and the conversation takes messages
+    again."""
+    approvals.discard(db, context, agent.id, conversation.id)
 
 
 @router.post("/approvals/{approval_id}/decision")

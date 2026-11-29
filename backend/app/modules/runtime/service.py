@@ -165,6 +165,8 @@ class Run:
     before_sources: list[Excerpt] = field(default_factory=list, repr=False)
     # Set when the answer paused for approval instead of ending: the approvals asked for.
     waiting: list = field(default_factory=list)
+    # A continued answer: a failure makes it wait again instead of ending, with what it needs.
+    resumable: bool = False
     _dropped: int = 0  # citations of excerpts the model was not given
     _started: float = field(default_factory=time.monotonic)
     _settled: bool = False
@@ -289,7 +291,8 @@ class Run:
         """The excerpts cited before a pause and now, each once, or None without documents."""
         if markers is None or self.excerpts is None:
             return None
-        kept, self._dropped = check(markers.cited, len(self.excerpts))
+        kept, dropped = check(markers.cited, len(self.excerpts))
+        self._dropped += dropped
         cited = list(self.before_sources)
         for number in kept:
             excerpt = self.excerpts[number - 1]
@@ -339,8 +342,7 @@ class Run:
             elif isinstance(verdict, validation.Refused):
                 code = verdict.code
             elif isinstance(verdict, validation.NeedsApproval):
-                precheck = verdict.tool.precheck
-                reason = precheck(context, verdict.arguments) if precheck else None
+                reason = _precheck(verdict.tool, context, verdict.arguments)
                 if reason is None:
                     self.calls_left -= 1
                     waiting.append((call, verdict))
@@ -592,6 +594,7 @@ class Run:
             execution.citations_dropped = self._dropped
             store_sources(self.db, answer, cited)
         execution.status = SUCCEEDED
+        execution.paused = None  # private, and no longer needed
         execution.answer_sequence = answer.sequence
         execution.input_tokens = completion.input_tokens
         execution.output_tokens = completion.output_tokens
@@ -612,6 +615,9 @@ class Run:
         self._settled = True
         if code == AnswerStoppedError.code:
             code = "stopped"
+        if self.resumable:
+            self._wait_again(code)
+            return
         logger.warning("answer not stored (%s)", code)
         try:
             self.db.rollback()
@@ -633,6 +639,24 @@ class Run:
         except Exception as error:  # noqa: BLE001 - the person gets the first error
             self.db.rollback()
             logger.warning("execution not settled (%s)", type(error).__name__)
+
+    def _wait_again(self, code: str) -> None:
+        """A continued answer that failed waits again, with what it needs and the results of
+        approved calls already kept, so that continuing never runs a call twice."""
+        logger.warning("continued answer not stored (%s), waiting again", code)
+        try:
+            self.db.rollback()
+            limit_write_time(self.db)
+            self.db.execute(
+                update(Execution)
+                .where(Execution.id == self.execution_id, Execution.status == RUNNING)
+                .values(status=WAITING, stop_requested_at=None)
+                .execution_options(synchronize_session=False)
+            )
+            self.db.commit()
+        except Exception as error:  # noqa: BLE001 - the person gets the first error
+            self.db.rollback()
+            logger.warning("continued answer not put back (%s)", type(error).__name__)
 
     def _duration(self) -> int:
         return int((time.monotonic() - self._started) * 1000)
@@ -985,6 +1009,12 @@ def _ensure_not_running(db: Session, conversation: Conversation) -> None:
     now = clock.now()
     if running.started_at > now - timeout:
         raise AnswerInProgressError()
+    if running.paused is not None:
+        # A continued answer whose server never finished it waits again, as a failure would.
+        running.status = WAITING
+        running.stop_requested_at = None
+        db.commit()  # kept, although the request is refused
+        raise AnswerWaitingApprovalError()
     running.status = FAILED
     running.error_code = "abandoned"
     running.finished_at = now
@@ -1090,6 +1120,17 @@ def _close(stream) -> None:
             stream.close()
     except Exception as error:  # noqa: BLE001
         logger.warning("model stream not closed (%s)", type(error).__name__)
+
+
+def _precheck(tool: ToolSpec, context: ToolContext, arguments) -> str | None:
+    """A tool's own check of a proposal. A check that fails is a no, never a crash."""
+    if tool.precheck is None:
+        return None
+    try:
+        return tool.precheck(context, arguments)
+    except Exception as error:  # noqa: BLE001 - reported by type only
+        logger.warning("tool %s proposal not checked (%s)", tool.name, type(error).__name__)
+        return "Error: the proposal could not be checked"
 
 
 def _status_of(failure: AppError) -> str:

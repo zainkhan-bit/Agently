@@ -37,7 +37,8 @@ def upgrade() -> None:
     op.create_check_constraint(
         "paused_when_waiting",
         "executions",
-        "(status = 'waiting_approval') = (paused IS NOT NULL)",
+        "(status = 'waiting_approval' AND paused IS NOT NULL) OR status = 'running' "
+        "OR paused IS NULL",
     )
     op.create_index(
         "uq_executions_waiting",

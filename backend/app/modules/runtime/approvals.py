@@ -16,7 +16,7 @@ import time
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core import clock
@@ -145,6 +145,11 @@ def pause(
     except AppError as error:
         run._settle(service._status_of(error), error.code, *tokens)
         raise
+    except Exception as error:  # noqa: BLE001 - recorded by type only
+        logger.warning("answer not paused (%s)", type(error).__name__)
+        failure = service.AnswerNotSavedError()
+        run._settle(service.FAILED, failure.code, *tokens)
+        raise failure from None
     run._settled = True
     run.waiting = asked
     logger.info("answer waits for %d approval(s)", len(asked))
@@ -193,6 +198,9 @@ def decide(
             ToolApproval.user_id == context.user_id,
         )
         .with_for_update()
+        # Read again under the lock: the request may hold an older copy, from before another
+        # decision was committed.
+        .execution_options(populate_existing=True)
     )
     if approval is None:
         raise NotFoundError()
@@ -285,7 +293,11 @@ def _resume(
     registry = get_registry()
     names = [call["name"] for call in paused["calls"]]
     specs = tuple(dict.fromkeys(registry[name] for name in names if name in registry))
-    knowledge = service._knowledge(db, context, agent.id, version, question.content)
+    # The same mode as before the pause: with documents (citations) or without.
+    cited = paused["shown"] is not None
+    knowledge = (
+        service._knowledge(db, context, agent.id, version, question.content) if cited else None
+    )
     prompt = build_prompt(
         version,
         service._history(db, conversation, question.sequence, settings.runtime_history_messages),
@@ -297,8 +309,8 @@ def _resume(
         tool_calls=len(paused["calls"]),
     )
     # Running again, with locks given back before any tool runs: a tool may take them itself.
+    # What it needs stays until the answer is stored, so that a failure can wait again.
     execution.status = RUNNING
-    execution.paused = None
     execution.started_at = clock.now()
     db.commit()
     run = service.Run(
@@ -310,24 +322,26 @@ def _resume(
         execution_id=execution.id,
         version=version.number,
         prompt=prompt.messages,
-        excerpts=prompt.excerpts if knowledge is not None else None,
+        excerpts=prompt.excerpts if cited else None,
         provider=provider,
         enabled=(),
         tools=(),
         calls_left=0,
         before=paused["text"],
-        before_shown=paused["shown"] or "",
+        before_shown=paused["shown"] if cited else "",
         before_tokens=tuple(paused["tokens"]),
         before_sources=[_from_excerpt(item) for item in paused["sources"] or []],
     )
     run._dropped = paused.get("dropped", 0)
+    run.resumable = True
     try:
         calls = tuple(
             ToolCall(call["id"], call["name"], call["arguments"], call["signature"])
             for call in paused["calls"]
         )
-        results = [_result(run, call, paused["results"], decisions, version) for call in calls]
+        results = [_result(run, call, paused, decisions, version) for call in calls]
     except BaseException:
+        run._holds_slot = False  # resume() gives the slot back
         run.close()
         raise
     run.prompt = [*run.prompt, Message(Role.ASSISTANT, paused["text"], tool_calls=calls), *results]
@@ -337,11 +351,12 @@ def _resume(
 def _result(
     run: "service.Run",
     call: ToolCall,
-    earlier: dict[str, str],
+    paused: dict,
     decisions: dict[str, ToolApproval],
     version: AgentVersion,
 ) -> Message:
     """The result of one call of the paused reply: given before, or decided now."""
+    earlier = paused["results"]
     if call.id in earlier:
         return Message(Role.TOOL, earlier[call.id], tool_call_id=call.id)
     approval = decisions.get(call.id)
@@ -356,7 +371,9 @@ def _result(
     else:
         output, code = _run_approved(run, call, approval, version)
         run._record(name, code, started, call.arguments, _payload(call), _status(code))
-        return tool_result(call.id, name, output, code)
+        result = tool_result(call.id, name, output, code)
+        _keep(run, paused, call.id, result.content)  # never run again, even if the answer fails
+        return result
     run._record(name, code, started, call.arguments, _payload(call), records.REFUSED)
     return tool_result(call.id, name, None, code)
 
@@ -390,6 +407,40 @@ def _run_approved(
         run._interrupted,
     )
     return outcome.output, outcome.code
+
+
+def _keep(run: "service.Run", paused: dict, call_id: str, content: str) -> None:
+    paused["results"] = {**paused["results"], call_id: content}
+    run.db.execute(update(Execution).where(Execution.id == run.execution_id).values(paused=paused))
+    run.db.commit()
+
+
+def discard(
+    db: Session, context: WorkspaceContext, agent_id: uuid.UUID, conversation_id: uuid.UUID
+) -> None:
+    """Give up the answer that waits: nothing more runs, its requests expire, and the
+    conversation takes messages again. Commits."""
+    lock_conversation(db, context, agent_id, conversation_id)
+    execution = db.scalar(
+        select(Execution)
+        .where(Execution.conversation_id == conversation_id, Execution.status == WAITING)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if execution is None:
+        raise NothingWaitingError()
+    for approval in db.scalars(
+        select(ToolApproval)
+        .where(ToolApproval.execution_id == execution.id, ToolApproval.status == PENDING)
+        .with_for_update()
+    ):
+        _expire(approval)
+    execution.status = service.FAILED
+    execution.error_code = "discarded"
+    execution.finished_at = clock.now()
+    execution.paused = None
+    db.commit()
+    logger.info("waiting answer discarded")
 
 
 def _payload(call: ToolCall) -> str:

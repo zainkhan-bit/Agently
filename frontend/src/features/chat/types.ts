@@ -46,4 +46,6 @@ export type Approval = {
   /** The person's message whose answer asked for it, and that answer once stored. */
   message_sequence: number;
   answer_sequence: number | null;
+  /** That answer waits now: decide, then continue or discard it. */
+  waiting: boolean;
 };

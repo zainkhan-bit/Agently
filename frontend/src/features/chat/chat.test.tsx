@@ -551,6 +551,7 @@ describe("approvals", () => {
     created_at: "2026-11-26T10:00:00Z",
     message_sequence: 1,
     answer_sequence: answer,
+    waiting: answer === null && status !== "discarded",
   });
   const question = message(1, "user", "Remember that I like rye.");
   const reply = { ...message(2, "assistant", "Saved it."), tools_used: ["save_memory_note"] };
@@ -627,6 +628,40 @@ describe("approvals", () => {
     expect(await screen.findByText("Expired.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
     expect(button("Continue the answer")).toBeInTheDocument();
+  });
+
+  it("keeps showing what the agent wrote before it paused", async () => {
+    routes[`GET ${CHAT}/messages`] = page([question]);
+    routes[`GET ${APPROVALS}`] = () =>
+      Response.json({ items: [asked("pending", "likes rye")], waiting_text: "Let me note that." });
+    view();
+    expect(await screen.findByText("Let me note that.")).toBeInTheDocument();
+    expect(screen.getByText("Helper (waiting)")).toBeInTheDocument();
+  });
+
+  it("can discard a waiting answer, which frees the message box", async () => {
+    routes[`GET ${CHAT}/messages`] = page([question]);
+    routes[`GET ${APPROVALS}`] = () => Response.json({ items: [asked("pending", "likes rye")] });
+    routes[`POST ${APPROVALS}/discard`] = () => {
+      routes[`GET ${APPROVALS}`] = () =>
+        Response.json({ items: [{ ...asked("expired", null), waiting: false }] });
+      return new Response(null, { status: 204 });
+    };
+    view();
+    fireEvent.click(await screen.findByRole("button", { name: "Discard this answer" }));
+    await waitFor(() => expect(composer()).not.toBeDisabled());
+    expect(confirmMock).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("does not block the conversation for requests of an answer that no longer waits", async () => {
+    routes[`GET ${CHAT}/messages`] = page([question]);
+    routes[`GET ${APPROVALS}`] = () =>
+      Response.json({ items: [{ ...asked("approved", null), waiting: false }] });
+    view();
+    await screen.findByText("Remember that I like rye.");
+    expect(composer()).not.toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Continue the answer" })).toBeNull();
   });
 
   it("shows a summary as text, never as markup", async () => {

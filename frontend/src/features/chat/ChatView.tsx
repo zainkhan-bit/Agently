@@ -74,8 +74,8 @@ function mergeApprovals(approvals: Approval[], added: Approval[]): Approval[] {
   return [...byId.values()];
 }
 
-/** Whether it belongs to the answer that waits: that answer is not stored yet. */
-const waitingFor = (approval: Approval) => approval.answer_sequence === null;
+/** Whether it belongs to the answer that waits now, as the server says. */
+const waitingFor = (approval: Approval) => approval.waiting;
 
 const DECIDED: Record<Approval["status"], string> = {
   pending: "Waiting for your decision",
@@ -140,6 +140,8 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
   // Sensitive tool calls of this conversation: cards to decide, and what was decided.
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [deciding, setDeciding] = useState<string | null>(null);
+  // What the waiting answer had shown before it paused: kept on screen, and continued.
+  const [waitingText, setWaitingText] = useState("");
 
   // A failed read only hides "Remember this" and the delete-notes option; the chat still works.
   useEffect(() => {
@@ -174,10 +176,12 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
   /** A failed read only hides the cards; the server still refuses what is not allowed. */
   const loadApprovals = useCallback(async () => {
     try {
-      const { data } = await apiFetch<{ items: Approval[] }>(`${path}/approvals`, {
-        cache: "no-store",
-      });
+      const { data } = await apiFetch<{ items: Approval[]; waiting_text: string | null }>(
+        `${path}/approvals`,
+        { cache: "no-store" },
+      );
       setApprovals(data.items);
+      setWaitingText(data.waiting_text ?? "");
     } catch {
       // Keep what is shown.
     }
@@ -319,6 +323,10 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
           } else if (event.type === "approval") {
             add([event.message]);
             setApprovals((now) => mergeApprovals(now, event.approvals));
+            setPending((now) => {
+              if (now && now.requestId === requestId) setWaitingText(now.text);
+              return now;
+            });
             waited = true;
           } else {
             failure = event.message;
@@ -400,7 +408,13 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
     const abort = new AbortController();
     controller.current = abort;
     setOutcome(null);
-    setPending({ requestId, content: question.content, phase: "generating", text: "", stored: true });
+    setPending({
+      requestId,
+      content: question.content,
+      phase: "generating",
+      text: waitingText,
+      stored: true,
+    });
     let answered = false;
     let failure: string | null = null;
     try {
@@ -447,6 +461,20 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
     } else {
       await refreshLatest();
       setOutcome({ text: failure ?? "The answer could not go on.", alert: true });
+    }
+  }
+
+  async function discard() {
+    if (busy.current || !window.confirm("Discard this answer? Nothing more of it will run.")) return;
+    try {
+      await apiFetch(`${path}/approvals/discard`, { method: "POST" });
+      setWaitingText("");
+      setOutcome({ text: "The answer was discarded.", alert: false });
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) router.replace("/login");
+      else setOutcome({ text: errorMessage(error), alert: true });
+    } finally {
+      void loadApprovals();
     }
   }
 
@@ -636,7 +664,15 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
               {!pending &&
                 waiting.some((approval) => approval.message_sequence === message.sequence) && (
                   <li className="flex flex-col gap-3">
-                    {waiting.map((approval) => (
+                    {waitingText && (
+                      <div className="flex flex-col gap-1">
+                        <span className="font-semibold">{agent.name} (waiting)</span>
+                        <p className={textClass}>{waitingText}</p>
+                      </div>
+                    )}
+                    {waiting
+                      .filter((approval) => approval.message_sequence === message.sequence)
+                      .map((approval) => (
                       <section
                         key={approval.id}
                         aria-labelledby={`approval-${approval.id}`}
@@ -678,15 +714,20 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
                         )}
                       </section>
                     ))}
-                    {!undecided && (
-                      <button
-                        type="button"
-                        onClick={() => void continueAnswer()}
-                        className={`self-start ${buttonClass}`}
-                      >
-                        Continue the answer
+                    <div className="flex flex-wrap gap-2">
+                      {!undecided && (
+                        <button
+                          type="button"
+                          onClick={() => void continueAnswer()}
+                          className={buttonClass}
+                        >
+                          Continue the answer
+                        </button>
+                      )}
+                      <button type="button" onClick={() => void discard()} className={buttonClass}>
+                        Discard this answer
                       </button>
-                    )}
+                    </div>
                   </li>
                 )}
             </Fragment>

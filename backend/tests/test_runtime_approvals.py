@@ -4,6 +4,8 @@ once and in time, and only the approved arguments ever run. The mock asks for ty
 # The imported fixtures are used as arguments.
 # ruff: noqa: F401, F811
 
+import dataclasses
+import threading
 import uuid
 from datetime import timedelta
 from types import MappingProxyType
@@ -13,6 +15,7 @@ from sqlalchemy import select, text, update
 
 from app.core import clock
 from app.models import Execution, MemoryNote, ToolApproval
+from app.modules.providers.contract import ProviderError
 from app.modules.tools import memory_tool, registry
 from app.modules.tools.memory_tool import SAVE_MEMORY_NOTE
 from tests.test_agents_api import s
@@ -208,6 +211,90 @@ def test_a_proposal_that_cannot_work_is_answered_at_once(a, db_session) -> None:
     assert asks(a) == []
     assert "Error: refused" in content
     assert calls(db_session) == [("danger", "refused", "proposal_refused")]
+
+
+def test_a_decision_made_meanwhile_is_never_overwritten(a, db_session) -> None:
+    send(a, ASK)
+    (asked,) = asks(a)
+    loaded = db_session.get(ToolApproval, uuid.UUID(asked["id"]))
+    assert loaded.status == "pending"  # an older copy, as a request may hold
+    db_session.execute(
+        text(
+            "UPDATE tool_approvals SET status = 'denied', decided_at = now(), "
+            "arguments = NULL, summary = NULL"
+        )
+    )
+    db_session.commit()
+    response = decide(a, asked["id"], True)
+    assert (response.status_code, response.json()["error"]["code"]) == (409, "approval_decided")
+    db_session.expire_all()
+    assert db_session.get(ToolApproval, uuid.UUID(asked["id"])).status == "denied"
+
+
+def test_a_failed_continuation_waits_again_and_never_runs_a_call_twice(
+    a, db_session, monkeypatch
+) -> None:
+    from app.modules.runtime import service
+
+    slots = threading.BoundedSemaphore(8)
+    monkeypatch.setattr(service, "_slots", slots)
+    send(a, ASK)
+    (asked,) = asks(a)
+    decide(a, asked["id"], True)
+    real = a.spy.stream
+
+    def refused(messages, **limits):
+        yield from ()
+        raise ProviderError()
+
+    a.spy.stream = refused
+    response, events = go_on(a)
+    assert events[-1][0] == "error"
+    assert [slots.acquire(blocking=False) for _ in range(8)] == [True] * 8
+    for _ in range(8):
+        slots.release()
+    assert a.tools.names() == ["danger"]
+    assert execution(db_session).status == "waiting_approval"
+    assert asks(a)[0]["waiting"] is True
+    a.spy.stream = real
+    response, events = go_on(a)
+    assert events[-1][0] == "done"
+    assert a.tools.names() == ["danger"]  # not run again
+    assert "changed: hello" in events[-1][1]["answer"]["content"]
+    assert execution(db_session).paused is None
+
+
+def test_a_waiting_answer_can_be_discarded(a, db_session) -> None:
+    send(a, ASK)
+    discarded = a.member.post(f"{a.base}/discard")
+    assert discarded.status_code == 204
+    row = execution(db_session)
+    assert (row.status, row.error_code, row.paused) == ("failed", "discarded", None)
+    listed = asks(a)
+    assert listed[0]["status"] == "expired" and listed[0]["waiting"] is False
+    assert a.tools.runs == []
+    assert send(a, "Something else").status_code == 201
+    assert a.member.post(f"{a.base}/discard").json()["error"]["code"] == "nothing_waiting"
+
+
+def test_the_list_says_what_waits_and_what_was_shown(a) -> None:
+    send(a, f"Change it\n{ASK}")
+    body = a.member.get(a.base).json()
+    assert body["items"][0]["waiting"] is True
+    assert body["waiting_text"] == "Using a tool.\n"
+
+
+def test_a_check_that_fails_is_a_refusal_not_a_crash(a, db_session, monkeypatch) -> None:
+    tools = dict(registry.get_registry())
+
+    def broken(context, values):
+        raise RuntimeError("database gone")
+
+    tools["danger"] = dataclasses.replace(tools["danger"], precheck=broken)
+    monkeypatch.setattr(registry, "_TOOLS", MappingProxyType(tools))
+    content = answer(send(a, ASK))
+    assert "could not be checked" in content
+    assert asks(a) == []
 
 
 # save_memory_note, the one production sensitive tool
