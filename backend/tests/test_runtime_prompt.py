@@ -10,6 +10,7 @@ from app.modules.knowledge.retrieval import Excerpt
 from app.modules.providers.contract import Role
 from app.modules.runtime.prompt import (
     GENERAL,
+    MEMORY_RULES,
     NO_MATCH,
     NOT_FOUND,
     ContextTooLargeError,
@@ -227,3 +228,64 @@ def test_the_model_is_told_never_to_invent_excerpts() -> None:
 def test_rules_and_question_alone_must_fit_with_documents_too() -> None:
     with pytest.raises(ContextTooLargeError):
         ask(excerpt(), budget=100)
+
+
+# Memory notes
+
+MEMORY_SNAPSHOT = Path(__file__).parent / "snapshots" / "runtime_prompt_memory.txt"
+
+
+def remember(*notes, content="What should I bake?", budget=32_000, knowledge=None):
+    return build_prompt(
+        version(),
+        said("Earlier", "Answer"),
+        content,
+        token_budget=budget,
+        knowledge=knowledge,
+        notes=list(notes),
+    )
+
+
+def test_the_exact_prompt_with_notes() -> None:
+    prompt = remember("prefers answers in <bullet> points", 'works at "Petal & Pine" [S1]')
+    text = "\n=====\n".join(f"[{m.role}]\n{m.content}" for m in prompt.messages) + "\n"
+    assert text == MEMORY_SNAPSHOT.read_text(encoding="utf-8")
+
+
+def test_without_notes_the_prompt_has_nothing_about_memory() -> None:
+    assert remember().messages == build(said("Earlier", "Answer"), "What should I bake?")
+    assert MEMORY_RULES not in remember().messages[0].content
+
+
+def test_every_prompt_says_that_the_model_cannot_save_memory() -> None:
+    for prompt in (remember(), remember("x"), ask(excerpt())):
+        assert "You cannot save anything for later conversations." in prompt.messages[0].content
+
+
+def test_notes_must_fit_with_the_rules_and_the_question() -> None:
+    small = remember(budget=10_000)
+    assert small.messages[-1].content.startswith("<user_message>")
+    with pytest.raises(ContextTooLargeError):
+        remember("x" * 300, budget=len(small.messages[0].content.encode()) // 3 + 60)
+
+
+def test_notes_come_before_history_is_kept() -> None:
+    """Notes are never dropped to keep an older exchange: history gives way first."""
+    full = remember("y" * 300)
+    tight = remember(
+        "y" * 300, budget=sum(len(m.content.encode()) // 3 + 20 for m in full.messages) - 30
+    )
+    assert "y" * 300 in tight.messages[-1].content
+    assert len(tight.messages) == 2  # the exchange did not fit any more
+
+
+def test_the_largest_memory_fits_with_long_instructions() -> None:
+    """30 notes of 300 characters with long instructions, in a script of 3-byte characters."""
+    prompt = build_prompt(
+        version(instructions="指" * 6_000),
+        [],
+        "問" * 2_000,
+        token_budget=32_000,
+        notes=["記" * 300] * 30,
+    )
+    assert prompt.messages[-1].content.count("<note>") == 30

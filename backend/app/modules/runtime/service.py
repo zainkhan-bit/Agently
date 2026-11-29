@@ -36,6 +36,7 @@ from app.modules.conversations.service import (
 )
 from app.modules.knowledge.models import READY, KnowledgeSource
 from app.modules.knowledge.retrieval import Excerpt, get_retriever
+from app.modules.memory import service as memory
 from app.modules.providers.contract import (
     KNOWN_ERRORS,
     Completion,
@@ -503,6 +504,9 @@ def _accept(
         content,
         token_budget=settings.runtime_input_token_budget,
         knowledge=knowledge,
+        # Read with the agent locked, as memory writes are: a note deleted or switched off
+        # before this message was accepted is not sent.
+        notes=memory.notes_for_prompt(db, context, agent.id),
     )
     if question is None:
         question = store_message(
