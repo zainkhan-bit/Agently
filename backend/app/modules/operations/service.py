@@ -10,14 +10,15 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.core import clock
 from app.modules.jobs.models import Job
 from app.modules.operations.models import WorkerHeartbeat
 
 logger = logging.getLogger(__name__)
 
 BEAT_EVERY_SECONDS = 15.0
-FRESH = timedelta(seconds=60)  # a beat older than this: the worker is stale
+# Beats happen between jobs, and one job may hold its lease (2 minutes) first: older than this,
+# the worker is stale.
+FRESH = timedelta(seconds=150)
 FORGOTTEN = timedelta(days=1)  # rows of workers that died without saying goodbye
 
 
@@ -27,7 +28,8 @@ def new_worker_id() -> str:
 
 def beat(db: Session, worker_id: str) -> None:
     """Record that this worker is alive, and forget workers that died long ago. Commits."""
-    now = clock.now()
+    # The database's clock, for writing and for reading: hosts' clocks may differ.
+    now = func.now()
     db.execute(
         insert(WorkerHeartbeat)
         .values(worker_id=worker_id, started_at=now, beat_at=now)
@@ -45,10 +47,10 @@ def goodbye(db: Session, worker_id: str) -> None:
 
 def worker_status(db: Session) -> str:
     """ok: some worker beat within a minute; stale: the newest beat is older; none: no row."""
-    newest = db.scalar(select(func.max(WorkerHeartbeat.beat_at)))
-    if newest is None:
+    age = db.scalar(select(func.now() - func.max(WorkerHeartbeat.beat_at)))
+    if age is None:
         return "none"
-    return "ok" if clock.now() - newest <= FRESH else "stale"
+    return "ok" if age <= FRESH else "stale"
 
 
 def queue_depth(db: Session) -> dict[str, int]:

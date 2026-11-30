@@ -20,13 +20,13 @@ There is no production deployment yet. Before one, work through the deployment c
 
 - `GET /api/health`: the process is up. Touches nothing else.
 - `GET /api/health/ready`: 200 when the database answers, 503 otherwise. It also reports the worker:
-  - `ok`: a worker beat within the last 60 seconds (workers beat every 15 seconds).
-  - `stale`: the newest beat is older. A worker hung or died without a clean stop.
+  - `ok`: a worker beat within the last 150 seconds. Workers beat every 15 seconds between jobs, and one job may take up to two minutes (its lease).
+  - `stale`: the newest beat is older. A worker hung or died without a clean stop. Both sides use the database's clock.
   - `none`: no worker is running.
   - `unknown`: the heartbeat could not be read (the database is down).
 
   Readiness does not fail on the worker: chat works without it, only uploads wait.
-- `GET /api/internal/metrics` with `Authorization: Bearer <METRICS_TOKEN>`: request counts by route template and status class, server errors, model call latency by purpose (count, failures, total and max milliseconds), jobs by status and the worker status. Without `METRICS_TOKEN` set, the route answers 404 to everyone. Counts are per API process and reset on restart. Use a long random token, and keep it out of logs and chat.
+- `GET /api/internal/metrics` with `Authorization: Bearer <METRICS_TOKEN>`: request counts by route template and status class, server errors, model call latency by purpose (count, failures, total and max milliseconds), jobs by status and the worker status. Without `METRICS_TOKEN` set, the route answers 404 to everyone. Counts are per API process and reset on restart: with several API processes, read each one (or scrape them all). Use a long random token, and keep it out of logs and chat.
 
 ## Logs
 
@@ -42,8 +42,8 @@ There is no production deployment yet. Before one, work through the deployment c
 |---|---|---|
 | `/api/health/ready` 503, `database: unavailable` | PostgreSQL down, wrong `DATABASE_URL`, network | Check the database is running and reachable; the log line names only the error class. Restart the API once it is back (connections recover on their own). |
 | `database: not_configured` | `DATABASE_URL` missing | Set it in the environment (never commit it). |
-| `worker: none` or `stale`, uploads stay `pending` | No worker, or it hung | Start the worker. If `stale` persists, stop the old process (SIGTERM, then kill) and start a new one. Stale rows are forgotten after a day. |
-| Uploads end `failed` with `processing_failed` | A file the extractor could not read, or too large | Expected for bad files; the person sees the reason. Repeated failures for good files: check worker logs by request or job id. |
+| `worker: none` or `stale`, uploads stay `pending` | No worker, or it hung | Start the worker. If `stale` lasts more than a few minutes, stop the old process (SIGTERM, then kill) and start a new one. Stale rows are forgotten after a day. |
+| Uploads end `failed` with `processing_failed` | A file the extractor could not read, or too large | Expected for bad files; the person sees the reason. Repeated failures for good files: check the worker's log lines for that job id (worker lines have no request id). |
 | Chat says "The AI provider is not available" | Provider outage, wrong key, or the spending limit | Check the API log for `provider call refused (daily spending limit)` or `(monthly ...)`. Raise `PROVIDER_SPEND_LIMIT_DAILY`/`_MONTHLY` only on purpose. A key problem: see the next section. |
 | Chat answers "Sample answer, made without AI" | `MODEL_PROVIDER=mock` | Production refuses to start with the mock; locally it is intended. |
 | Many 429 responses | Login, signup, draft or message throttles | Normal under abuse. If everyone is throttled at once, the client IP is wrong: check the proxy and `TRUSTED_PROXY_HOPS`. |
@@ -57,7 +57,7 @@ The key is read from `GEMINI_API_KEY` at start, and only from the environment or
 1. In Google AI Studio, create a new key for the same project. Keep the old one for now.
 2. Put the new key in the server's environment (or its secret store). Never paste it into chat, tickets or logs.
 3. Restart the API processes one at a time. Each reads the key once at start.
-4. Send one test message with an agent, and check that `/api/internal/metrics` shows the chat call as not failed.
+4. Send one test message with an agent and check that it is answered (and, with one API process, that `/api/internal/metrics` counts the chat call as not failed).
 5. Delete the old key in AI Studio. If the old key may have leaked, delete it first and accept a short outage.
 6. Check the spending cap in AI Studio is still set (required on the paid tier, ADR-0006).
 

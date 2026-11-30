@@ -162,7 +162,7 @@ def test_a_heartbeat_is_kept_fresh_and_removed_on_a_clean_stop(db_session) -> No
 def test_a_silent_worker_is_stale_and_a_long_dead_one_is_forgotten(db_session) -> None:
     now = clock.now()
     db_session.add(
-        WorkerHeartbeat(worker_id="old", started_at=now, beat_at=now - timedelta(minutes=2))
+        WorkerHeartbeat(worker_id="old", started_at=now, beat_at=now - timedelta(minutes=3))
     )
     db_session.add(
         WorkerHeartbeat(worker_id="dead", started_at=now, beat_at=now - timedelta(days=2))
@@ -268,8 +268,8 @@ def test_metrics_count_server_errors_and_failed_calls() -> None:
     metrics_ = Metrics()
     metrics_.request("GET", "/api/x", 500)
     metrics_.request("GET", "/api/x", 404)
-    metrics_.model_call("chat", 1.5, False)
-    metrics_.model_call("chat", 0.5, True)
+    metrics_.model_call("chat", 1.5, True)  # failed
+    metrics_.model_call("chat", 0.5, False)
     snap = metrics_.snapshot()
     assert snap["errors"] == 1
     assert snap["model_calls"]["chat"] == {
@@ -300,3 +300,136 @@ def test_an_unhandled_error_is_counted_as_a_500(configure) -> None:
     response = TestClient(app, raise_server_exceptions=False).get("/api/boom")
     assert response.status_code == 500
     assert METRICS.snapshot()["errors"] == 1
+
+
+def test_the_servers_own_loggers_are_json_and_name_exceptions_only(captured) -> None:
+    server = logging.getLogger("uvicorn.error")
+    server.addHandler(logging.StreamHandler(io.StringIO()))  # as uvicorn sets it up
+    server.propagate = False
+    root = logging.getLogger()
+    handlers = list(root.handlers)
+    try:
+        configure_logging("INFO", "json")
+        try:
+            raise ValueError(SECRET)
+        except ValueError:
+            server.exception("Exception in ASGI application")
+    finally:
+        root.handlers = handlers
+    assert server.handlers == [] and server.propagate
+    (line,) = [x for x in json_lines(captured) if x["logger"] == "uvicorn.error"]
+    assert line["exception"] == "ValueError"
+    assert SECRET not in captured.getvalue()
+
+
+def test_text_logs_name_exceptions_only() -> None:
+    from app.core.logs import TEXT_FORMAT, TextFormatter
+
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.addFilter(RequestIdFilter())
+    handler.setFormatter(TextFormatter(TEXT_FORMAT))
+    log = logging.getLogger("app.text-test")
+    log.addHandler(handler)
+    log.propagate = False
+    try:
+        raise ValueError(SECRET)
+    except ValueError:
+        log.exception("failed")
+    finally:
+        log.removeHandler(handler)
+    assert "exception: ValueError" in stream.getvalue()
+    assert SECRET not in stream.getvalue() and "Traceback" not in stream.getvalue()
+
+
+def test_metric_labels_cannot_grow_with_made_up_methods() -> None:
+    metrics_ = Metrics()
+    for number in range(50):
+        metrics_.request(f"AAAA{number}", "/api/health", 405)
+    assert [(r["method"], r["count"]) for r in metrics_.snapshot()["requests"]] == [("OTHER", 50)]
+
+
+@pytest.mark.db
+def test_a_wrong_method_is_counted_as_unmatched(api) -> None:
+    METRICS.reset()
+    assert api.request("PURGE", "/api/health").status_code == 405
+    (row,) = METRICS.snapshot()["requests"]
+    assert (row["method"], row["route"]) == ("OTHER", "unmatched")
+
+
+@pytest.mark.db
+def test_a_call_the_reader_stopped_is_not_a_failure(c, db_session) -> None:
+    import uuid
+
+    from app.modules.runtime.service import AnswerStoppedError
+    from app.modules.usage import service as usage
+
+    METRICS.reset()
+    caller = usage.Caller(uuid.UUID(c.workspace), uuid.UUID(c.member_id))
+    usage.record(db_session, caller, "chat", None, AnswerStoppedError(), seconds=0.1)
+    usage.record(db_session, caller, "chat", None, RuntimeError(), seconds=0.1)
+    assert METRICS.snapshot()["model_calls"]["chat"] == {
+        "count": 2,
+        "failed": 1,
+        "total_ms": 200,
+        "max_ms": 100,
+    }
+
+
+@pytest.mark.db
+def test_the_refused_metrics_look_like_a_path_that_does_not_exist(api, configure) -> None:
+    configure(metrics_token=TOKEN)
+    unknown = api.get("/api/internal/nothing-here")
+    refused = metrics(api, "wrong" * 8)
+    strip = lambda r: {k: v for k, v in r.json()["error"].items() if k != "request_id"}  # noqa: E731
+    assert (refused.status_code, strip(refused)) == (unknown.status_code, strip(unknown))
+    schema = api.get("/api/openapi.json").json()
+    assert "/api/internal/metrics" not in schema["paths"]
+
+
+def test_refused_metrics_open_no_database_session(monkeypatch, configure) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.core.database import get_db
+    from app.main import create_app
+
+    configure(metrics_token=TOKEN)
+    app = create_app()
+
+    def no_session():
+        raise AssertionError("a session was opened")
+
+    app.dependency_overrides[get_db] = no_session
+    assert TestClient(app).get("/api/internal/metrics").status_code == 404
+
+
+def test_a_failed_beat_does_not_stop_the_jobs(monkeypatch) -> None:
+    calls = []
+    stopping = threading.Event()
+
+    def broken(worker_id):
+        raise RuntimeError("no table")
+
+    def job(db=None) -> bool:
+        calls.append("job")
+        stopping.set()
+        return True
+
+    monkeypatch.setattr(worker, "beat", broken)
+    monkeypatch.setattr(worker, "goodbye", lambda worker_id: None)
+    monkeypatch.setattr(worker, "sweep", lambda: None)
+    monkeypatch.setattr(worker, "run_once", job)
+    worker.serve(stopping, "w1")
+    assert calls == ["job"]
+
+
+def test_the_extraction_child_gets_no_stop_meant_for_the_worker() -> None:
+    import subprocess
+    import sys
+
+    from app.modules.knowledge import processing
+
+    if sys.platform == "win32":
+        assert processing._OWN_GROUP == {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    else:
+        assert processing._OWN_GROUP == {"start_new_session": True}

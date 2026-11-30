@@ -68,6 +68,14 @@ def beat(worker_id: str) -> None:
         operations.beat(db, worker_id)
 
 
+def _beat_safely(worker_id: str) -> None:
+    """A failed beat never stops the jobs: readiness then says stale, which is the truth."""
+    try:
+        beat(worker_id)
+    except Exception as error:  # noqa: BLE001
+        logger.warning("worker heartbeat not written (%s)", type(error).__name__)
+
+
 def goodbye(worker_id: str) -> None:
     try:
         with get_session_factory()() as db:
@@ -87,7 +95,7 @@ def serve(stopping: threading.Event, worker_id: str | None = None) -> None:
             try:
                 if time.monotonic() - beaten > operations.BEAT_EVERY_SECONDS:
                     beaten = time.monotonic()
-                    beat(worker_id)
+                    _beat_safely(worker_id)
                 if time.monotonic() - swept > SWEEP_EVERY_SECONDS:
                     swept = time.monotonic()
                     sweep()
@@ -96,7 +104,7 @@ def serve(stopping: threading.Event, worker_id: str | None = None) -> None:
                 logger.error("worker step failed (%s)", type(error).__name__)
                 busy = False
             if not busy:
-                stopping.wait(IDLE_SECONDS)  # a stop ends the wait at once
+                stopping.wait(IDLE_SECONDS)  # a stop ends it early (on Windows, within it)
     finally:
         goodbye(worker_id)
         logger.info("worker stopped")

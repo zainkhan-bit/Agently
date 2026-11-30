@@ -85,7 +85,7 @@ def record(
         return
     status = status_of(completion, failure)
     if seconds is not None:
-        METRICS.model_call(purpose, seconds, status == SUCCEEDED)
+        METRICS.model_call(purpose, seconds, status not in (SUCCEEDED, CANCELLED))
     provider, model = provider_and_model()
     known = completion is not None and all(
         type(count) is int and count >= 0

@@ -79,6 +79,15 @@ def give_up(db: Session, job: Job) -> None:
         source.updated_at = clock.now()
 
 
+# The child gets no Ctrl+C or service stop meant for the worker: a stopping worker lets the
+# running job finish, so its extraction must not be killed under it.
+_OWN_GROUP = (
+    {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    if sys.platform == "win32"
+    else {"start_new_session": True}
+)
+
+
 def command(kind: str, path: Path) -> list[str]:
     return [sys.executable, "-m", "app.modules.knowledge.extract", kind, str(path)]
 
@@ -92,6 +101,7 @@ def _extract(path: Path, kind: str):
             capture_output=True,
             timeout=TIMEOUT_SECONDS,
             check=False,
+            **_OWN_GROUP,
         )
     except subprocess.TimeoutExpired:
         return "processing_timeout"

@@ -1,39 +1,38 @@
 """Internal metrics, under /api/internal/metrics.
 
-Not for people: for whoever runs the server. It answers only with the METRICS_TOKEN bearer token,
-and when no token is configured it does not exist (404 for everyone). Counts only: no ids, no
-text, no people, no workspace names.
+Not for people: for whoever runs the server. It answers only with the METRICS_TOKEN bearer token.
+Without it, the answer is the same 404 as for a path that does not exist, given before any database
+work, and the route is not in the API schema. (Another method still gets 405.) Counts only: no
+ids, no text, no people, no workspace names.
 """
 
 import hmac
 from typing import Annotated
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Depends, Header
+from starlette.exceptions import HTTPException
 
 from app.core.config import get_settings
-from app.core.errors import NotFoundError
 from app.core.metrics import METRICS
 from app.modules.identity.dependencies import Db
 from app.modules.operations import service
 
-router = APIRouter(prefix="/internal", tags=["internal"])
+router = APIRouter(prefix="/internal", tags=["internal"], include_in_schema=False)
 
 
-def _allowed(authorization: str | None) -> bool:
+def require_token(authorization: Annotated[str | None, Header()] = None) -> None:
     token = get_settings().metrics_token
-    if token is None or not token.get_secret_value():
-        return False
-    expected = f"Bearer {token.get_secret_value()}"
-    return authorization is not None and hmac.compare_digest(
-        authorization.encode(), expected.encode()
+    secret = token.get_secret_value() if token is not None else ""
+    allowed = bool(secret) and hmac.compare_digest(
+        (authorization or "").encode(), f"Bearer {secret}".encode()
     )
+    if not allowed:
+        raise HTTPException(status_code=404, detail="Not Found")
 
 
-@router.get("/metrics")
-def metrics(db: Db, authorization: Annotated[str | None, Header()] = None) -> dict:
-    """Without the token, exactly as if the route did not exist."""
-    if not _allowed(authorization):
-        raise NotFoundError()
+# Before the session: a refused caller costs no database work.
+@router.get("/metrics", dependencies=[Depends(require_token)])
+def metrics(db: Db) -> dict:
     return {
         **METRICS.snapshot(),
         "jobs": service.queue_depth(db),
