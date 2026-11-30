@@ -467,13 +467,22 @@ def test_a_failing_sweep_does_not_stop_the_worker(monkeypatch) -> None:
     assert calls == ["beat", "sweep", "step", "goodbye"]
 
 
-def test_the_child_prints_only_its_result(tmp_path, capsys) -> None:
+def test_the_child_prints_only_its_result(tmp_path, capsys, monkeypatch) -> None:
+    # main() is the child's entry point: it limits the memory of the process it runs in, and
+    # silences logging. Here that process is the test run, so neither may really happen: on Linux
+    # the limit made later tests in the same process fail to allocate (CI, 2026-11-30).
+    limits = []
+    monkeypatch.setattr(extract, "limit_memory", limits.append)
     path = tmp_path / "x"
     path.write_bytes(TEXT)
-    assert extract.main(["txt", str(path)]) == 0
-    assert capsys.readouterr().out.startswith('{"pages": [[null, "Petal')
-    assert extract.main(["exe", str(path)]) == 0
-    assert capsys.readouterr().out == '{"error": "processing_failed"}'
+    try:
+        assert extract.main(["txt", str(path)]) == 0
+        assert capsys.readouterr().out.startswith('{"pages": [[null, "Petal')
+        assert extract.main(["exe", str(path)]) == 0
+        assert capsys.readouterr().out == '{"error": "processing_failed"}'
+    finally:
+        logging.disable(logging.NOTSET)
+    assert limits == [extract.MEMORY_MB, extract.MEMORY_MB]
 
 
 def test_chunks_overlap_and_prefer_breaks() -> None:
