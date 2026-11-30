@@ -97,6 +97,16 @@ To raise it:
 
 Lowering it never removes anyone: it only stops new signups until the count drops below it.
 
+## The human check (Cloudflare Turnstile)
+
+Signup always needs it; login needs it after `LOGIN_CAPTCHA_AFTER_FAILURES` (3) failures for the account, or from the network, within `LOGIN_WINDOW_MINUTES` (15). Checks sent to Cloudflare are limited to `CAPTCHA_CHECK_LIMIT_PER_IP` (30) per network in that window.
+
+- **"The human check is not available" (503 `captcha_unavailable`) for everyone:** Cloudflare did not answer, or refused our secret (the log says `turnstile secret refused by Cloudflare`). Check `TURNSTILE_SECRET_KEY` on the API service against the Turnstile widget in the Cloudflare dashboard, and the Cloudflare status page.
+- **The widget says the domain is not allowed:** add the site's domain (the Vercel domain, and any custom domain) to the widget's hostnames in the Cloudflare dashboard. The server also refuses tokens solved on a host that is not in `ALLOWED_ORIGINS`.
+- **People behind one network (an office, a phone carrier) see the check on login:** expected after three failures from that network. It costs them one click; it never locks anyone out.
+- **Rotating the keys:** create the new secret in Cloudflare, set `TURNSTILE_SECRET_KEY` on the API service and `NEXT_PUBLIC_TURNSTILE_SITE_KEY` on Vercel, then redeploy both (the site key is built into the pages).
+- **Closing signup** (`MAX_ACCOUNTS=0`): production may then run without a secret, and login skips the check.
+
 ## Deleting accounts left by browser checks
 
 `.venv\Scripts\python -m scripts.delete_check_accounts --all` (development database only).

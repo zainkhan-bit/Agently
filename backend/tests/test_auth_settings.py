@@ -9,6 +9,9 @@ from app.core.config import Settings, get_settings
 from app.main import create_app
 from scripts import delete_check_accounts, seed_dev
 
+# Shaped like a real secret; not a Cloudflare test key.
+TURNSTILE = "0x4AAAAAAA" + "b" * 25
+
 
 def settings(**values) -> Settings:
     return Settings(_env_file=None, **values)
@@ -66,7 +69,7 @@ def unset_environment(env, monkeypatch):
     monkeypatch.delenv("ENVIRONMENT", raising=False)
     monkeypatch.delenv("SESSION_COOKIE_SECURE", raising=False)
     monkeypatch.setitem(Settings.model_config, "env_file", None)
-    env(TRUSTED_PROXY_HOPS="1", TOOL_FINGERPRINT_KEY="k" * 32)
+    env(TRUSTED_PROXY_HOPS="1", TOOL_FINGERPRINT_KEY="k" * 32, TURNSTILE_SECRET_KEY=TURNSTILE)
 
 
 def test_unset_environment_means_production(unset_environment) -> None:
@@ -112,6 +115,7 @@ def test_production_starts_when_configured(env) -> None:
         SESSION_COOKIE_SECURE="true",
         MODEL_PROVIDER="",  # a developer's backend/.env may name the mock
         TOOL_FINGERPRINT_KEY="k" * 32,
+        TURNSTILE_SECRET_KEY=TURNSTILE,
     )
     create_app()
 
@@ -124,6 +128,7 @@ def test_production_requires_a_tool_fingerprint_key(env, key) -> None:
         SESSION_COOKIE_SECURE="true",
         MODEL_PROVIDER="",
         TOOL_FINGERPRINT_KEY=key,
+        TURNSTILE_SECRET_KEY=TURNSTILE,
     )
     with pytest.raises(RuntimeError, match="TOOL_FINGERPRINT_KEY") as caught:
         create_app()
@@ -144,3 +149,34 @@ def test_default_throttle_limits() -> None:
 def test_blank_value_means_not_configured(name: str, monkeypatch) -> None:
     monkeypatch.setenv(name, "")
     assert getattr(settings(), name.lower()) is None
+
+
+@pytest.fixture
+def production(env):
+    env(
+        ENVIRONMENT="production",
+        TRUSTED_PROXY_HOPS="0",
+        SESSION_COOKIE_SECURE="true",
+        MODEL_PROVIDER="",
+        TOOL_FINGERPRINT_KEY="k" * 32,
+        TURNSTILE_SECRET_KEY="",
+        MAX_ACCOUNTS="25",
+    )
+
+
+def test_production_with_open_signup_requires_a_turnstile_secret(production) -> None:
+    with pytest.raises(RuntimeError, match="TURNSTILE_SECRET_KEY must be set"):
+        create_app()
+
+
+def test_production_with_closed_signup_starts_without_turnstile(production, env) -> None:
+    env(MAX_ACCOUNTS="0")
+    create_app()
+
+
+@pytest.mark.parametrize("prefix", ["1x", "2x", "3x"])
+def test_production_refuses_a_cloudflare_test_secret(production, env, prefix) -> None:
+    env(TURNSTILE_SECRET_KEY=prefix + "0000000000000000000000000000000AA")
+    with pytest.raises(RuntimeError, match="test key") as caught:
+        create_app()
+    assert "0000000000" not in str(caught.value)

@@ -98,7 +98,10 @@ def run(base: str) -> None:
     client = httpx.Client(base_url=base, headers={"Origin": ORIGIN}, timeout=30)
     try:
         password = f"check {uuid.uuid4()}"
-        registered = client.post("/api/auth/register", json={"email": email, "password": password})
+        registered = client.post(
+            "/api/auth/register",
+            json={"email": email, "password": password, "captcha_token": "XXXX.DUMMY.TOKEN.XXXX"},
+        )
         check("a throwaway account is registered", registered.status_code == 201)
         workspace = client.get("/api/workspaces").json()[0]["id"]
         builder = client.get(f"/api/workspaces/{workspace}/agent-builder").json()

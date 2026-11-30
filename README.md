@@ -81,8 +81,8 @@ The dev server only uses port 3000. If it stops with `EADDRINUSE`, stop the othe
 
 | Endpoint | Result |
 |---|---|
-| `POST /api/auth/register` | 201 and a session cookie. 403 `signup_full` once `MAX_ACCOUNTS` accounts exist, 409 `registration_failed`, 422, or 429 |
-| `POST /api/auth/login` | 200 and a new session cookie. 401 `invalid_credentials`, 422, or 429 |
+| `POST /api/auth/register` | 201 and a session cookie. Needs `captcha_token` (Turnstile): 400 `captcha_required` or `captcha_failed`, 503 `captcha_unavailable`. 403 `signup_full` once `MAX_ACCOUNTS` accounts exist, 409 `registration_failed`, 422, or 429 |
+| `POST /api/auth/login` | 200 and a new session cookie. 401 `invalid_credentials`, 422, or 429. After `LOGIN_CAPTCHA_AFTER_FAILURES` (3) failures for the account or from the network, also needs `captcha_token`: 400 `captcha_required` or `captcha_failed` (no attempt is counted) |
 | `POST /api/auth/logout` | 204; revokes the session on the server and clears the cookie |
 | `GET /api/auth/me` | The signed-in user, or 401 |
 

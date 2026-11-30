@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, SecretStr
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr
 from pydantic_core import PydanticCustomError
 
 from app.modules.identity import passwords
@@ -46,14 +46,21 @@ def _check_login_password(value: SecretStr) -> SecretStr:
 Email = Annotated[str, AfterValidator(_check_email)]
 
 
+# The Turnstile widget's token. Longer ones are refused before any network call.
+CaptchaToken = Annotated[str | None, Field(default=None, max_length=2048)]
+
+
 class RegisterRequest(BaseModel):
     email: Email
     password: Annotated[SecretStr, AfterValidator(_check_new_password)]
+    captcha_token: CaptchaToken = None
 
 
 class LoginRequest(BaseModel):
     email: Email
     password: Annotated[SecretStr, AfterValidator(_check_login_password)]
+    # Needed only after repeated failures (the answer says captcha_required).
+    captcha_token: CaptchaToken = None
 
 
 class DeleteAccountRequest(BaseModel):

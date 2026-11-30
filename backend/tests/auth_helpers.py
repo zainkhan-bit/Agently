@@ -11,6 +11,7 @@ from app.core import clock
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.main import create_app
+from app.modules.identity.captcha import TEST_TOKEN
 from app.modules.providers import selection
 
 ORIGIN = "http://localhost:3000"
@@ -41,6 +42,7 @@ def configure(monkeypatch, tmp_path) -> Iterator[Callable[..., None]]:
         signup_window_minutes=60,
         signup_limit_per_ip=100,
         max_accounts=1000,
+        login_captcha_after_failures=1000,
         agent_limit_per_workspace=50,
         agent_write_limit=1000,
         conversation_limit_per_agent=200,
@@ -158,7 +160,8 @@ def advance(monkeypatch) -> Callable[..., None]:
 
 
 def register(client: TestClient, email: str = "a@example.com", password: str = PASSWORD, **kw):
-    return client.post("/api/auth/register", json={"email": email, "password": password}, **kw)
+    body = {"email": email, "password": password, "captcha_token": TEST_TOKEN}
+    return client.post("/api/auth/register", json=body, **kw)
 
 
 def login(client: TestClient, email: str = "a@example.com", password: str = PASSWORD, **kw):

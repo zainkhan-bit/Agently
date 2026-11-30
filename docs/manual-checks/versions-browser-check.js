@@ -41,7 +41,7 @@ async function signUp(browser, name) {
   context.setDefaultTimeout(15000);
   const page = await context.newPage();
   const email = `browser-check-versions-${name}-${run}@example.com`;
-  await page.goto(`${BASE}/register`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE}/register`, { waitUntil: "load" }); // the human check never goes network-idle
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   registered.push(email);

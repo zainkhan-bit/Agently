@@ -63,7 +63,7 @@ async function main(browser) {
   }
   check("every signed-in page sends a signed-out visitor to login", true);
 
-  await page.goto(`${BASE}/register`, { waitUntil: "networkidle" });
+  await page.goto(`${BASE}/register`, { waitUntil: "load" }); // the human check never goes network-idle
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   registered.push(email);

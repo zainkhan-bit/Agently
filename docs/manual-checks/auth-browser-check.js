@@ -30,7 +30,9 @@ function check(name, ok) {
 }
 
 async function submit(page, path, button) {
-  await page.goto(`${BASE}${path}`, { waitUntil: "networkidle" });
+  // Signup's human check keeps a request open, so never network-idle; its button stays disabled
+  // until the page is hydrated and the check has passed, and the click waits for that.
+  await page.goto(`${BASE}${path}`, { waitUntil: path === "/register" ? "load" : "networkidle" });
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: button }).click();
@@ -113,16 +115,20 @@ async function main(browser) {
   const second = await sessionCookie();
   check("signing in again issues a new token", Boolean(second) && second.value !== cookie.value);
 
-  // A client must not be able to pick its own IP (needs uvicorn --no-proxy-headers).
+  // A client must not be able to pick its own IP (needs uvicorn --no-proxy-headers). Each try is
+  // a different account, so only the network's count of failures can ask for the human check
+  // (after LOGIN_CAPTCHA_AFTER_FAILURES, default 3): if the forged address were believed, every
+  // try would be a new network and none would. Those failures last LOGIN_WINDOW_MINUTES (15), so
+  // other checks that sign in from this machine should run first.
   const statuses = [];
   for (let n = 1; n <= 6; n += 1) {
     const response = await context.request.post(`${BASE}/api/auth/login`, {
       headers: { Origin: BASE, "X-Forwarded-For": `192.0.2.${n}` },
-      data: { email: `nobody-${email}`, password },
+      data: { email: `nobody-${n}-${email}`, password },
     });
     statuses.push(response.status());
   }
-  check("a forged X-Forwarded-For does not dodge the limit", statuses.join() === "401,401,401,401,401,429");
+  check("a forged X-Forwarded-For does not dodge the human check", statuses.join() === "401,401,401,400,400,400");
 }
 
 (async () => {

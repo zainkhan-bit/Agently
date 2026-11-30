@@ -31,6 +31,7 @@ GENERATION_WORKSPACE = "generation_workspace"
 UPLOAD_USER = "upload_user"
 UPLOAD_WORKSPACE = "upload_workspace"
 SEARCH_USER = "search_user"
+CAPTCHA_IP = "captcha_ip"
 
 
 @dataclass(frozen=True)
@@ -64,6 +65,14 @@ def signup_limits(ip: str) -> list[Limit]:
     network = throttle_network(ip)
     window = settings.signup_window_minutes
     return [_limit(SIGNUP_IP, settings.signup_limit_per_ip, window, network)]
+
+
+def captcha_limits(ip: str) -> list[Limit]:
+    """Human checks sent to Cloudflare from one network, passed or not."""
+    settings = get_settings()
+    network = throttle_network(ip)
+    window = settings.login_window_minutes
+    return [_limit(CAPTCHA_IP, settings.captcha_check_limit_per_ip, window, network)]
 
 
 def agent_write_limits(user_id: uuid.UUID) -> list[Limit]:
@@ -160,6 +169,22 @@ def clear_after_login(
                 AuthThrottleEvent.key_hash == limit.key_hash
             )
         session.execute(delete(AuthThrottleEvent).where(condition))
+
+
+def forget(session: Session, event_ids: dict[str, uuid.UUID]) -> None:
+    """Take back one recorded attempt, in the same order as everywhere else. Commits."""
+    for event_id in event_ids.values():
+        session.execute(delete(AuthThrottleEvent).where(AuthThrottleEvent.id == event_id))
+    session.commit()
+
+
+def recent_failures(session: Session, limits: Sequence[Limit]) -> int:
+    """The most attempts within its window over the account and network login limits.
+
+    Successful logins leave no rows in these scopes (clear_after_login), so these are failures.
+    """
+    counted = (LOGIN_ACCOUNT, LOGIN_IP)
+    return max((_count(session, limit) for limit in limits if limit.scope in counted), default=0)
 
 
 def _count(session: Session, limit: Limit) -> int:

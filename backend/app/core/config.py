@@ -56,6 +56,13 @@ class Settings(BaseSettings):
     # Accounts that can exist at once (the beta's size). Deleted accounts free a place; 0 closes
     # signup. Raising it takes a restart (docs/RUNBOOK.md).
     max_accounts: int = Field(default=25, ge=0)
+    # Cloudflare Turnstile, checked on signup and on login after repeated failures. Required in
+    # production while signup is open; elsewhere Cloudflare's always-passing test secret is used.
+    turnstile_secret_key: SecretStr | None = None
+    # Failed sign-ins (per account, or per network) after which login needs the human check too.
+    login_captcha_after_failures: int = Field(default=3, gt=0)
+    # Human checks sent to Cloudflare per network per LOGIN_WINDOW_MINUTES, passed or not.
+    captcha_check_limit_per_ip: int = Field(default=30, gt=0)
 
     # Archived agents count. Lowering the limit only blocks new agents.
     agent_limit_per_workspace: int = Field(default=50, gt=0)
@@ -150,6 +157,7 @@ class Settings(BaseSettings):
         "model_provider",
         "gemini_api_key",
         "tool_fingerprint_key",
+        "turnstile_secret_key",
         mode="before",
     )
     @classmethod
@@ -188,6 +196,12 @@ class Settings(BaseSettings):
         key = self.tool_fingerprint_key
         if key is None or len(key.get_secret_value()) < 32:
             raise RuntimeError("TOOL_FINGERPRINT_KEY must be set (32+ characters) in production")
+        turnstile = self.turnstile_secret_key
+        if self.max_accounts > 0 and turnstile is None:
+            raise RuntimeError("TURNSTILE_SECRET_KEY must be set in production while signup is on")
+        # Cloudflare's test secrets: 1x, 2x or 3x followed by this.
+        if turnstile is not None and turnstile.get_secret_value().endswith("0" * 31 + "AA"):
+            raise RuntimeError("TURNSTILE_SECRET_KEY must not be a Cloudflare test key")
 
     @property
     def is_production(self) -> bool:

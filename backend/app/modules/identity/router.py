@@ -36,14 +36,18 @@ PUBLIC_ROUTES = frozenset(
 
 @router.post("/register", status_code=status.HTTP_201_CREATED, response_model=PublicUser)
 def register(body: RegisterRequest, response: Response, db: Db, info: Info) -> User:
-    user, token = service.register(db, body.email, body.password.get_secret_value(), info)
+    user, token = service.register(
+        db, body.email, body.password.get_secret_value(), info, body.captcha_token
+    )
     sessions.set_cookie(response, token)
     return user
 
 
 @router.post("/login", response_model=PublicUser)
 def login(body: LoginRequest, response: Response, db: Db, info: Info) -> User:
-    user, token = service.login(db, body.email, body.password.get_secret_value(), info)
+    user, token = service.login(
+        db, body.email, body.password.get_secret_value(), info, body.captcha_token
+    )
     sessions.set_cookie(response, token)
     return user
 

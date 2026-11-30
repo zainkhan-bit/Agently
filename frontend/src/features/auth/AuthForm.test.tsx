@@ -4,6 +4,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthForm } from "./AuthForm";
 
 const replace = vi.hoisted(() => vi.fn());
+// The widget itself is Cloudflare's: here it passes at once, with a fresh token per reset.
+const widget = vi.hoisted(() => ({ renders: 0, pass: true }));
+vi.mock("./Turnstile", async () => {
+  const { useEffect } = await import("react");
+  return {
+    Turnstile: ({ resetKey, onToken }: { resetKey: number; onToken: (t: string | null) => void }) => {
+      useEffect(() => {
+        widget.renders += 1;
+        onToken(widget.pass ? `token-${resetKey}` : null);
+      }, [resetKey, onToken]);
+      return <div data-testid="turnstile" />;
+    },
+  };
+});
 vi.mock("next/navigation", () => {
   const router = { replace };
   return { useRouter: () => router };
@@ -33,6 +47,8 @@ function submit(name: string) {
 }
 
 beforeEach(() => {
+  widget.renders = 0;
+  widget.pass = true;
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -53,7 +69,48 @@ describe("AuthForm", () => {
     expect(url).toBe("/api/auth/register");
     expect(init).toMatchObject({ method: "POST", credentials: "same-origin" });
     expect(init.headers["Content-Type"]).toBe("application/json");
-    expect(JSON.parse(init.body)).toEqual({ email: "a@example.com", password: "long enough pw" });
+    expect(JSON.parse(init.body)).toEqual({
+      email: "a@example.com",
+      password: "long enough pw",
+      captcha_token: "token-0",
+    });
+  });
+
+  it("keeps signup closed until the human check passes", () => {
+    widget.pass = false;
+    render(<AuthForm mode="register" />);
+    expect(screen.getByTestId("turnstile")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for the human check to finish…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create account" })).toBeDisabled();
+  });
+
+  it("gets a fresh token for each signup attempt", async () => {
+    const fetchMock = respond(apiError(409, "registration_failed", "Could not create an account."));
+    render(<AuthForm mode="register" />);
+    submit("Create account");
+    await screen.findByRole("alert");
+    fetchMock.mockResolvedValueOnce(json(201, {}));
+    submit("Create account");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
+    const tokens = fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body).captcha_token);
+    expect(tokens).toEqual(["token-0", "token-1"]);
+  });
+
+  it("signs in without the human check until the server asks for it", async () => {
+    const fetchMock = respond(
+      apiError(400, "captcha_required", "Please confirm you are a person, then try again."),
+    );
+    render(<AuthForm mode="login" />);
+    expect(screen.queryByTestId("turnstile")).not.toBeInTheDocument();
+    submit("Sign in");
+    expect(await screen.findByRole("alert")).toHaveTextContent("confirm you are a person");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty("captcha_token");
+
+    expect(screen.getByTestId("turnstile")).toBeInTheDocument();
+    fetchMock.mockResolvedValueOnce(json(200, {}));
+    submit("Sign in");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).captcha_token).toMatch(/^token-/);
   });
 
   it("stores nothing in browser storage after login", async () => {

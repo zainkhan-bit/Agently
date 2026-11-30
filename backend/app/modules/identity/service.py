@@ -12,12 +12,13 @@ from app.core import clock
 from app.core.config import get_settings
 from app.core.database import limit_write_time
 from app.core.errors import (
+    AppError,
     AuthenticationError,
     ConflictError,
     PermissionDeniedError,
     RateLimitError,
 )
-from app.modules.identity import events, passwords, sessions, throttle
+from app.modules.identity import captcha, events, passwords, sessions, throttle
 from app.modules.identity.events import RequestInfo
 from app.modules.identity.models import User
 from app.modules.knowledge import storage as knowledge_storage
@@ -61,14 +62,20 @@ def _beta_is_full(db: Session) -> bool:
     return db.scalar(select(func.count()).select_from(User)) >= get_settings().max_accounts
 
 
-def register(db: Session, email: str, password: str, info: RequestInfo) -> tuple[User, str]:
-    """Create an account, its personal workspace and first session. Returns user and raw token."""
+def register(
+    db: Session, email: str, password: str, info: RequestInfo, captcha_token: str | None = None
+) -> tuple[User, str]:
+    """Create an account, its personal workspace and first session. Returns user and raw token.
+
+    Always needs the human check (Turnstile)."""
     if throttle.record_attempt(db, throttle.signup_limits(info.ip)) is None:
         events.log("signup_throttled", info)
         raise RateLimitError()
     if _beta_is_full(db):  # cheap: a full beta pays no hashing
         events.log("signup_full", info)
         raise SignupFullError()
+    db.commit()  # no transaction stays open during the call to Cloudflare
+    _check_human(db, captcha_token, info, "signup")
     password_hash = passwords.hash_password(password)  # slow: before the lock, not under it
     limit_write_time(db)
     db.execute(select(func.pg_advisory_xact_lock(SIGNUP_LOCK_KEY)))
@@ -91,8 +98,29 @@ def register(db: Session, email: str, password: str, info: RequestInfo) -> tuple
     return user, token
 
 
-def login(db: Session, email: str, password: str, info: RequestInfo) -> tuple[User, str]:
-    """Check credentials and start a new session. Returns the user and the raw session token."""
+def _check_human(db: Session, token: str | None, info: RequestInfo, action: str) -> None:
+    """Commits. Every check that would reach Cloudflare is counted per network first."""
+    if not token:
+        raise captcha.CaptchaRequiredError()
+    if throttle.record_attempt(db, throttle.captcha_limits(info.ip)) is None:
+        events.log(f"{action}_captcha_throttled", info)
+        raise RateLimitError()
+    try:
+        captcha.verify(token, info.ip, action)
+    except AppError:
+        events.log(f"{action}_captcha_refused", info)
+        raise
+
+
+def login(
+    db: Session, email: str, password: str, info: RequestInfo, captcha_token: str | None = None
+) -> tuple[User, str]:
+    """Check credentials and start a new session. Returns the user and the raw session token.
+
+    After repeated failures for this account, or from this network, the human check is needed
+    too. The attempt is recorded first, so parallel attempts see each other; a refused check then
+    takes its attempt back, so it never uses up the person's limit.
+    """
     limits = throttle.login_limits(email, info.ip)
     event_ids = throttle.record_attempt(db, limits)
     user = _find_user(db, email)
@@ -100,6 +128,14 @@ def login(db: Session, email: str, password: str, info: RequestInfo) -> tuple[Us
     if event_ids is None:
         events.log("login_throttled", info, user_id)
         raise RateLimitError()
+    # This attempt is counted too: more than the threshold means that many failures before it.
+    after = get_settings().login_captcha_after_failures
+    if captcha.enabled() and throttle.recent_failures(db, limits) > after:
+        try:
+            _check_human(db, captcha_token, info, "login")
+        except AppError:
+            throttle.forget(db, event_ids)
+            raise
     password_ok = passwords.verify_password(user.password_hash if user else None, password)
     if user is None or not password_ok:
         events.log("login_failed", info, user_id)
