@@ -155,3 +155,72 @@ def test_counts_are_per_month(c, db_session) -> None:
     assert summary(c.owner, c).json()["runs"] == 0
     assert summary(c.owner, c, month=last.strftime("%Y-%m")).json()["runs"] == 1
     assert summary(c.owner, c, month="2026-13").status_code == 422
+
+
+def test_a_tool_that_gave_no_result_is_not_listed_as_used(t) -> None:
+    assert send(t, "[[tool:big {}]]").status_code == 201  # its output is too large: failed
+    (run,) = runs(t.member, t)["items"]
+    assert run["tools_used"] == []
+
+
+def test_a_months_counts_leave_out_later_months(c, db_session) -> None:
+    assert send(c, "First").status_code == 201
+    last = clock.now().astimezone(UTC).replace(day=1) - timedelta(days=1)
+    db_session.execute(update(Execution).values(started_at=last))
+    db_session.commit()
+    assert send(c, "Second").status_code == 201
+    assert summary(c.owner, c, month=last.strftime("%Y-%m")).json()["runs"] == 1
+    assert summary(c.owner, c).json()["runs"] == 1
+
+
+def test_counts_leave_out_other_workspaces(c) -> None:
+    from tests.test_agents_api import create
+
+    assert send(c, SECRET).status_code == 201
+    other = c.owner.post("/api/workspaces", json={"name": "Other"}).json()["id"]
+    agents = f"/api/workspaces/{other}/agents"
+    agent = create(c.owner, agents)["id"]
+    chat = start(c.owner, f"{agents}/{agent}/conversations")
+    one = f"{agents}/{agent}/conversations/{chat['id']}"
+    assert send(c, "Elsewhere", one=one, client=c.owner).status_code == 201
+    assert summary(c.owner, c).json()["runs"] == 1
+    assert runs(c.owner, c)["items"] == []  # the owner's run is in the other workspace
+
+
+def test_a_run_shows_the_name_of_the_version_that_made_it(c) -> None:
+    assert send(c, "Hello").status_code == 201
+    before = runs(c.member, c)["items"][0]["agent_name"]
+    renamed = c.owner.patch(c.agent_url, json={"version": 1, "name": "Renamed later"})
+    assert renamed.status_code == 200, renamed.text
+    (run,) = runs(c.member, c)["items"]
+    assert (run["agent_name"], run["agent_version"]) == (before, 1)
+
+
+def test_pages_stay_whole_when_runs_start_at_the_same_time(c, db_session) -> None:
+    from app.modules.activity import service
+
+    for number in range(5):
+        assert send(c, f"Message {number}").status_code == 201
+    db_session.execute(update(Execution).values(started_at=clock.now()))
+    db_session.commit()
+    seen, cursor = [], None
+    while True:
+        rows, cursor = service.own_runs(db_session, _context(db_session, c), cursor, limit=2)
+        seen += [run.id for run in rows]
+        if cursor is None:
+            break
+    assert len(seen) == len(set(seen)) == 5
+
+
+def test_a_cursor_from_another_workspace_is_refused(c) -> None:
+    from tests.test_agents_api import create
+
+    other = c.owner.post("/api/workspaces", json={"name": "Other"}).json()["id"]
+    agents = f"/api/workspaces/{other}/agents"
+    agent = create(c.owner, agents)["id"]
+    chat = start(c.owner, f"{agents}/{agent}/conversations")
+    one = f"{agents}/{agent}/conversations/{chat['id']}"
+    assert send(c, "Elsewhere", one=one, client=c.owner).status_code == 201
+    (run,) = c.owner.get(f"/api/workspaces/{other}/activity").json()["items"]
+    response = c.owner.get(f"/api/workspaces/{c.workspace}/activity", params={"before": run["id"]})
+    assert response.status_code == 422

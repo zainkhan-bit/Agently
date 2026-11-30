@@ -540,7 +540,8 @@ def test_errors_keep_no_trace_of_the_adapters_error(reply) -> None:
         def complete(self, messages, **_):
             raise reply
 
-    failure = service._call(Failing(), [])
+    failure, completion = service._call(Failing(), [])
+    assert completion is None
     assert type(failure) is ProviderError and "SECRET" not in str(failure.__dict__)
     assert failure.__context__ is None and failure.__cause__ is None
 

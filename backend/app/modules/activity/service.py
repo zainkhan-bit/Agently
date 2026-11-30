@@ -14,7 +14,7 @@ from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.modules.agents.models import Agent, AgentVersion
+from app.modules.agents.models import AgentVersion
 from app.modules.conversations.models import Conversation
 from app.modules.runtime.models import STATUSES, Execution
 from app.modules.tools.models import ToolCallRecord
@@ -58,10 +58,11 @@ def own_runs(
     query = (
         select(Execution, AgentVersion.name)
         .join(Conversation, Conversation.id == Execution.conversation_id)
-        .join(Agent, Agent.id == Execution.agent_id)
+        # The name of the version that made the run, as the run shows that version.
         .join(
             AgentVersion,
-            (AgentVersion.agent_id == Agent.id) & (AgentVersion.number == Agent.current_version),
+            (AgentVersion.agent_id == Execution.agent_id)
+            & (AgentVersion.number == Execution.agent_version),
         )
         .where(*mine)
     )

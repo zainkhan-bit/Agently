@@ -42,6 +42,8 @@ class Conversation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         CheckConstraint("message_count >= 0", name="message_count_not_negative"),
         Index("ix_conversations_agent_id_user_id_updated_at", "agent_id", "user_id", "updated_at"),
         Index("ix_conversations_user_id_workspace_id", "user_id", "workspace_id"),
+        # Owners' activity counts: a workspace's conversations.
+        Index("ix_conversations_workspace_id", "workspace_id"),
     )
 
     workspace_id: Mapped[uuid.UUID] = mapped_column(nullable=False)

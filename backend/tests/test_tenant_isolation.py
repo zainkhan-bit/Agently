@@ -391,6 +391,15 @@ def _say(session, workspace_id: str, children: dict, text_: str) -> None:
     session.commit()
 
 
+# The run made in each conversation by _ask, by (workspace id, conversation id): an activity
+# list that leaked would show its id.
+RUNS: dict[tuple[str, uuid.UUID], str] = {}
+
+
+def run_of(workspace_id: str, children: dict) -> str:
+    return RUNS[(workspace_id, uuid.UUID(children["conversation_id"]))]
+
+
 def _ask(session, workspace_id: str, children: dict) -> str:
     """A pending approval in the conversation, under an answer that gave up on its message."""
     agent, chat = (uuid.UUID(children[name]) for name in ("agent_id", "conversation_id"))
@@ -431,6 +440,7 @@ def _ask(session, workspace_id: str, children: dict) -> str:
     session.flush()
     session.add(approval)
     session.commit()
+    RUNS[(workspace_id, chat)] = str(execution.id)
     return str(approval.id)
 
 
@@ -550,6 +560,7 @@ def _assert_no_tenant_data(tenants, response) -> None:
         tenants.b_children["conversation_id"],
         tenants.b_children["source_id"],
         tenants.b_children["note_id"],
+        run_of(tenants.b_workspace, tenants.b_children),
         "B secret message",
     ):
         assert secret not in response.text
@@ -726,7 +737,14 @@ def test_nothing_a_teammate_reads_shows_a_private_conversation(tenants, path, ro
     # Owner-only reads refuse members outright; their refusal must not leak either.
     owner_only = path in OWNER_ONLY_READS and role == "member"
     assert response.status_code == (403 if owner_only else 200)
+    others = [run_of(tenants.b_workspace, tenants.b_children)]
+    others += [
+        run_of(tenants.b_workspace, mine)
+        for other, (_, mine) in tenants.teammates.items()
+        if other != role
+    ]
     for private in (
+        *others,
         tenants.b_children["conversation_id"],
         "B secret message",
         tenants.b_children["note_id"],
@@ -789,6 +807,8 @@ def test_reading_your_own_workspace_shows_only_that_workspace(tenants, path) -> 
         tenants.a_workspace,
         tenants.a_children["agent_id"],
         tenants.a_children["conversation_id"],
+        run_of(tenants.b_other_workspace, tenants.b_other_children),
+        run_of(tenants.a_workspace, tenants.a_children),
         "A message",
     ):
         assert other not in response.text

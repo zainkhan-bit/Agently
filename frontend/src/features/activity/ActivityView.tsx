@@ -80,6 +80,7 @@ export function ActivityView({ id }: { id: string }) {
   const base = `/workspaces/${encodeURIComponent(id)}`;
   const [state, setState] = useState<State>({ kind: "loading" });
   const [more, setMore] = useState<"idle" | "loading" | string>("idle");
+  const [announce, setAnnounce] = useState("");
   const latest = useRef(0);
 
   const failed = useCallback(
@@ -100,10 +101,16 @@ export function ActivityView({ id }: { id: string }) {
         apiFetch<Workspace>(base, { cache: "no-store" }),
         apiFetch<RunPage>(`${base}/activity`, { cache: "no-store" }),
       ]);
-      const counts =
-        workspace.data.role === "owner"
-          ? (await apiFetch<Counts>(`${base}/activity/summary`, { cache: "no-store" })).data
-          : null;
+      // The counts are extra: if they fail, the person still sees their own runs.
+      let counts: Counts | null = null;
+      if (workspace.data.role === "owner") {
+        try {
+          counts = (await apiFetch<Counts>(`${base}/activity/summary`, { cache: "no-store" }))
+            .data;
+        } catch (caught) {
+          if (caught instanceof ApiError && caught.status === 401) throw caught;
+        }
+      }
       if (request !== latest.current) return;
       setState({
         kind: "ready",
@@ -123,17 +130,31 @@ export function ActivityView({ id }: { id: string }) {
 
   async function older() {
     if (state.kind !== "ready" || !state.next || more === "loading") return;
+    const request = latest.current;
     setMore("loading");
+    setAnnounce("");
     try {
       const { data } = await apiFetch<RunPage>(
         `${base}/activity?before=${encodeURIComponent(state.next)}`,
         { cache: "no-store" },
       );
-      setState({ ...state, runs: [...state.runs, ...data.items], next: data.next_before });
+      if (request !== latest.current) return;
+      setState((current) =>
+        current.kind === "ready"
+          ? { ...current, runs: [...current.runs, ...data.items], next: data.next_before }
+          : current,
+      );
       setMore("idle");
+      const count = data.items.length;
+      setAnnounce(`${count} older ${count === 1 ? "run" : "runs"} shown.`);
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 401) router.replace("/login");
-      else setMore(errorMessage(caught));
+      // The page it continued from is gone (its conversation was deleted): start again.
+      else if (caught instanceof ApiError && caught.status === 422) {
+        setMore("idle");
+        setAnnounce("The list changed, so it starts again from your newest runs.");
+        void load();
+      } else setMore(errorMessage(caught));
     }
   }
 
@@ -145,7 +166,7 @@ export function ActivityView({ id }: { id: string }) {
         Your own agent runs in this workspace, newest first. Nobody else sees them, owners
         included, and nothing anyone wrote is shown here.
       </p>
-      <p role="status">{state.kind === "loading" ? "Loading activity…" : ""}</p>
+      <p role="status">{state.kind === "loading" ? "Loading activity…" : announce}</p>
       {state.kind === "error" && <ErrorRetry message={state.message} onRetry={() => void load()} />}
       {state.kind === "ready" && state.counts && (
         <section aria-labelledby="workspace-counts" className="flex flex-col gap-3">

@@ -43,18 +43,28 @@ const counts: Counts = {
 };
 
 let role = "owner";
+let gone = false;
+let summaryFails = false;
+const failure = (status: number, code: string) =>
+  Response.json({ error: { code, message: "Not available." } }, { status });
 let pages: Record<string, { items: Run[]; next_before: string | null }>;
 const fetchMock = vi.fn(async (url: string) => {
   const [path, query] = url.split("?");
   if (path === "/api/workspaces/w1") return Response.json({ id: "w1", name: "Team", role });
-  if (path === "/api/workspaces/w1/activity/summary") return Response.json(counts);
-  if (path === "/api/workspaces/w1/activity") return Response.json(pages[query ?? ""]);
+  if (path === "/api/workspaces/w1/activity/summary")
+    return summaryFails ? failure(500, "internal_error") : Response.json(counts);
+  if (path === "/api/workspaces/w1/activity") {
+    if (gone && query) return failure(422, "unknown_cursor");
+    return Response.json(pages[query ?? ""]);
+  }
   throw new Error(`no route for ${url}`);
 });
 
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   role = "owner";
+  gone = false;
+  summaryFails = false;
   pages = {
     "": { items: [run("r1"), run("r2", { status: "failed", error_code: "provider_timeout", cost_nano_usd: null })], next_before: "r2" },
     "before=r2": { items: [run("r3", { status: "waiting_approval", duration_ms: null, finished_at: null })], next_before: null },
@@ -90,6 +100,22 @@ describe("ActivityView", () => {
     expect(await screen.findByText("Waiting for approval")).toBeTruthy();
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
     expect(screen.queryByRole("button", { name: "Show older runs" })).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("1 older run shown.");
+  });
+
+  it("starts again from the newest runs when the page it continued from is gone", async () => {
+    gone = true;
+    render(<ActivityView id="w1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Show older runs" }));
+    await screen.findByText("The list changed, so it starts again from your newest runs.");
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("keeps an owner's own runs when the counts fail", async () => {
+    summaryFails = true;
+    render(<ActivityView id="w1" />);
+    expect(await screen.findAllByRole("listitem")).toHaveLength(2);
+    expect(screen.queryByRole("heading", { name: /The workspace in/ })).toBeNull();
   });
 
   it("shows owners the workspace's counts only", async () => {

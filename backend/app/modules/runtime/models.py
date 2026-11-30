@@ -93,6 +93,8 @@ class Execution(UUIDPrimaryKeyMixin, Base):
         ),
         CheckConstraint("citations_dropped >= 0", name="citations_dropped_not_negative"),
         Index("ix_executions_conversation_id", "conversation_id"),
+        # Activity: runs newest first, by conversation.
+        Index("ix_executions_conversation_id_started_at", "conversation_id", "started_at"),
         Index("ix_executions_agent_id_agent_version", "agent_id", "agent_version"),
     )
 
