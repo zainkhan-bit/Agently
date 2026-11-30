@@ -84,7 +84,7 @@ async function main(browser) {
   const url = `${workspace}/agents/${agent.id}`;
   await page.goto(url);
   await page.getByText("Version 3.").waitFor();
-  await link("Version history").click();
+  await link("Versions").click();
   await heading("Version history of Renamed").waitFor();
   check("the history takes focus", await focused(heading("Version history of Renamed")));
   check("newest first, with the current one marked", (await entries.first().innerText()).includes("Version 3 (current)"));
@@ -136,7 +136,7 @@ async function main(browser) {
   asked();
   await page.reload();
   await page.getByText("Version 4.").waitFor();
-  await link("Version history").click();
+  await link("Versions").click();
   await heading("Version history of Helper").waitFor();
   check("history names the source", (await entries.first().innerText()).includes("Restored from version 1. Changed: name, purpose, instructions"));
   check("and keeps every version", (await entries.count()) === 4);
@@ -168,7 +168,7 @@ async function main(browser) {
   // Archived.
   await button("Archive").click();
   await page.getByText("Status: Archived.").waitFor();
-  await link("Version history").click();
+  await link("Versions").click();
   await heading("Version history of Helper").waitFor();
   await link("Version 2").click();
   await page.getByText("An archived agent cannot be rolled back.").waitFor();

@@ -291,6 +291,7 @@ async function main(browser) {
   await heading("Copy of Helper").waitFor();
   await page.getByText("Status: Paused.").waitFor();
   check("duplicating opens a paused copy, with focus on its heading", await focused(heading("Copy of Helper")));
+  await page.locator("summary", { hasText: "Danger zone" }).click(); // deleting sits in the closed Danger zone
   check("delete is off until the name is typed", await button("Delete permanently").isDisabled());
   await page.getByLabel("Agent name").fill("Copy of Helper");
   await button("Delete permanently").click();

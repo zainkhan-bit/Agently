@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AgentView } from "./AgentView";
@@ -64,6 +64,10 @@ async function showVersion() {
   return view;
 }
 
+/** The versions in the list (the agent's tabs are a list too). */
+const versionItems = () =>
+  within(screen.getByRole("list", { name: "Versions" })).getAllByRole("listitem");
+
 async function showHistory() {
   const view = render(<VersionHistory workspaceId="w1" agentId="a1" />);
   await screen.findByRole("heading", { level: 1, name: "Version history of Helper" });
@@ -99,7 +103,7 @@ afterEach(() => {
 describe("VersionHistory", () => {
   it("shows what changed, who saved it and which one is current", async () => {
     await showHistory();
-    const [three, two, one] = screen.getAllByRole("listitem");
+    const [three, two, one] = versionItems();
     expect(three).toHaveTextContent("Version 3 (current)");
     expect(three).toHaveTextContent("Restored from version 1. Changed: name, instructions");
     expect(three).toHaveTextContent("Saved by ann@example.com,");
@@ -119,7 +123,7 @@ describe("VersionHistory", () => {
     routes[`GET ${LIST}?before=3`] = () => page([entry(2), entry(1, { changed: null })]);
     await showHistory();
     fireEvent.click(button("Show older versions"));
-    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(3));
+    await waitFor(() => expect(versionItems()).toHaveLength(3));
     expect(screen.queryByRole("button")).toBeNull();
   });
 
@@ -129,10 +133,10 @@ describe("VersionHistory", () => {
     await showHistory();
     fireEvent.click(button("Show older versions"));
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the server");
-    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+    expect(versionItems()).toHaveLength(1);
     routes[`GET ${LIST}?before=3`] = () => page([entry(2)]);
     fireEvent.click(button("Show older versions"));
-    await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(2));
+    await waitFor(() => expect(versionItems()).toHaveLength(2));
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -149,7 +153,8 @@ describe("VersionHistory", () => {
     const retry = await screen.findByRole("button", { name: /Retry|Try again/ });
     routes[`GET ${LIST}`] = ready;
     fireEvent.click(retry);
-    expect(await screen.findAllByRole("listitem")).toHaveLength(3);
+    await screen.findByRole("list", { name: "Versions" });
+    expect(versionItems()).toHaveLength(3);
   });
 
   it("goes to sign in when signed out", async () => {
@@ -331,7 +336,7 @@ describe("AgentView", () => {
   it.each(["active", "archived"])("links to the history of an agent that is %s", async (status) => {
     routes[`GET ${ONE}`] = () => Response.json({ ...agent, status });
     render(<AgentView workspaceId="w1" agentId="a1" />);
-    expect(await screen.findByRole("link", { name: "Version history" })).toHaveAttribute(
+    expect(await screen.findByRole("link", { name: "Versions" })).toHaveAttribute(
       "href",
       "/workspaces/w1/agents/a1/versions",
     );

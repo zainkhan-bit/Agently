@@ -6,7 +6,7 @@ const base =
 export const buttonClass = `${base} border-line-strong bg-surface text-fg hover:bg-subtle`;
 
 /** The one main action of a view (Create, Send, Save). */
-export const primaryButtonClass = `${base} border-accent bg-accent text-on-accent hover:border-accent-hover hover:bg-accent-hover`;
+export const primaryButtonClass = `${base} border-primary bg-primary text-on-primary hover:border-primary-hover hover:bg-primary-hover`;
 
 /** Actions that delete or cannot be undone. */
 export const dangerButtonClass = `${base} border-line-strong bg-surface text-danger hover:border-danger hover:bg-danger-soft`;

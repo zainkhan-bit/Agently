@@ -8,7 +8,7 @@ import { ErrorRetry } from "@/components/ErrorRetry";
 import { PageHeading } from "@/components/PageHeading";
 import { AgentMissing } from "@/features/agents/AgentMissing";
 import { noticeText } from "@/features/agents/disclosure";
-import { agentPath, chatPath, memoryPath } from "@/features/agents/paths";
+import { chatPath, memoryPath } from "@/features/agents/paths";
 import { useAgent } from "@/features/agents/useAgent";
 import { useBuilder } from "@/features/agents/useBuilder";
 import { formatTime } from "@/features/chat/time";
@@ -18,6 +18,7 @@ import { usePageRouter } from "@/lib/usePageRouter";
 
 import type { Memory, Note } from "./types";
 import { Loading } from "@/components/Skeleton";
+import { AgentTabs } from "@/features/agents/AgentTabs";
 
 const textClass = "break-words whitespace-pre-wrap";
 const CONFIRM_WORD = "delete";
@@ -159,12 +160,10 @@ export function MemoryView({ workspaceId, agentId }: Props) {
 
   return (
     <div className="flex flex-col gap-6">
-      <Link href={agentPath(workspaceId, agentId)} className="self-start text-sm text-muted underline hover:text-fg">
-        Back to {agent.name}
-      </Link>
       <PageHeading title={`Memory for ${agent.name}`} className={textClass}>
         Your memory for {agent.name}
       </PageHeading>
+      <AgentTabs workspaceId={workspaceId} agentId={agentId} current="memory" />
       <p>
         Short notes about you that this agent keeps in mind in every conversation, such as how you
         like answers. Only you can see them, change them or delete them: nobody else in the

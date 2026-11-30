@@ -7,7 +7,7 @@ import { primaryButtonClass } from "@/components/buttonClass";
 import { ErrorRetry } from "@/components/ErrorRetry";
 import { PageHeading } from "@/components/PageHeading";
 import { AgentMissing } from "@/features/agents/AgentMissing";
-import { agentPath, chatPath, chatsPath } from "@/features/agents/paths";
+import { chatPath, chatsPath } from "@/features/agents/paths";
 import { useAgent } from "@/features/agents/useAgent";
 import { WorkspaceMissing } from "@/features/workspaces/WorkspaceMissing";
 import { ApiError, apiFetch, apiPost, errorMessage } from "@/lib/api";
@@ -17,6 +17,7 @@ import { usePageRouter } from "@/lib/usePageRouter";
 import { formatTime } from "./time";
 import type { Conversation, ConversationPage } from "./types";
 import { Loading } from "@/components/Skeleton";
+import { AgentTabs } from "@/features/agents/AgentTabs";
 
 type List =
   | { kind: "loading" }
@@ -82,12 +83,10 @@ export function ChatList({ workspaceId, agentId }: { workspaceId: string; agentI
 
   return (
     <div className="flex flex-col gap-6">
-      <Link href={agentPath(workspaceId, agentId)} className="self-start text-sm text-muted underline hover:text-fg">
-        Back to {agent.name}
-      </Link>
       <PageHeading title={`Conversations with ${agent.name}`} className={textClass}>
         Conversations with {agent.name}
       </PageHeading>
+      <AgentTabs workspaceId={workspaceId} agentId={agentId} current="chats" />
       <p>Only you can see your conversations. Other members and owners cannot.</p>
       {canStart ? (
         <button

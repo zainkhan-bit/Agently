@@ -24,6 +24,10 @@
   --on-accent: #ffffff;
   --accent-soft: #e5eee9;
   --accent-ink: #1a4f3e;
+  /* Primary buttons: the same deep green in both schemes (white text, 8:1). */
+  --primary: #1e5a46;
+  --primary-hover: #17493a;
+  --on-primary: #ffffff;
   /* Only for destructive actions and errors */
   --danger: #a1342b;
   --danger-soft: #f8e9e6;
@@ -65,6 +69,9 @@
   --color-on-accent: var(--on-accent);
   --color-accent-soft: var(--accent-soft);
   --color-accent-ink: var(--accent-ink);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-on-primary: var(--on-primary);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   /* Kept for older class names. */
@@ -195,6 +202,30 @@ p[role="alert"]:not([class*="text-"]) {
 :focus-visible:not(main) {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+
+/* Details that appear on hover or keyboard focus (message times, "Remember this"). Devices that
+   cannot hover always show them. */
+@media (hover: hover) {
+  .reveal {
+    opacity: 0;
+  }
+  .group:hover .reveal,
+  .group:focus-within .reveal,
+  .reveal:focus-visible {
+    opacity: 1;
+  }
+}
+
+/* App pages show the footer in their own column, beside the fixed sidebar. */
+body:has([data-app-shell]) .site-footer-root {
+  display: none;
+}
+
+/* The chat's composer is pinned to the bottom of the window: what takes focus or is scrolled to
+   stops above it, never underneath (WCAG 2.4.11). */
+html:has([data-pinned-composer]) {
+  scroll-padding-bottom: 16rem;
 }
 
 /* Loading placeholders (Skeleton): a quiet pulse, none for people who ask for less motion. */

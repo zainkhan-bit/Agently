@@ -17,14 +17,12 @@ import {
   agentPath,
   agentsPath,
   chatsPath,
-  knowledgePath,
-  memoryPath,
-  versionsPath,
 } from "./paths";
 import { toolLabel } from "./tools";
 import { type Agent, type AgentStatus, STATUS_LABEL } from "./types";
 import { useAgent } from "./useAgent";
 import { Loading } from "@/components/Skeleton";
+import { AgentTabs } from "@/features/agents/AgentTabs";
 
 const STATUS_TEXT: Record<AgentStatus, string> = {
   active: "People can chat with it.",
@@ -129,6 +127,7 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
       <PageHeading title={`Agent: ${agent.name}`} className={textClass}>
         {agent.name}
       </PageHeading>
+      <AgentTabs workspaceId={workspaceId} agentId={agent.id} current="overview" />
       <p>
         <strong>Status: {STATUS_LABEL[agent.status]}.</strong> {STATUS_TEXT[agent.status]}
       </p>
@@ -139,26 +138,6 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
       >
         Chat with this agent
       </Link>
-      <p>
-        <Link
-          href={knowledgePath(workspaceId, agent.id)}
-          onClick={focusContentOnFollow}
-          className="underline"
-        >
-          Knowledge
-        </Link>
-        : the documents this agent answers from.
-      </p>
-      <p>
-        <Link
-          href={memoryPath(workspaceId, agent.id)}
-          onClick={focusContentOnFollow}
-          className="underline"
-        >
-          Your memory
-        </Link>
-        : notes about you that this agent keeps in mind. Only you see them.
-      </p>
       <section aria-labelledby="actions-heading" className="flex flex-col gap-4">
         <h2 id="actions-heading" className="text-lg font-semibold">
           Actions
@@ -188,16 +167,7 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
         <h2 id="configuration-heading" className="text-lg font-semibold">
           Configuration
         </h2>
-        <p>
-          Version {agent.version}.{" "}
-          <Link
-            href={versionsPath(workspaceId, agent.id)}
-            onClick={focusContentOnFollow}
-            className="underline"
-          >
-            Version history
-          </Link>
-        </p>
+        <p className="text-sm text-muted">Version {agent.version}.</p>
         <dl className="divide-y divide-line rounded-xl border border-line bg-surface [&>div]:px-5 [&>div]:py-3.5">
           {(["purpose", "description", "instructions"] as const).map((field) => (
             <div key={field}>
@@ -212,34 +182,39 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
         </dl>
       </section>
       {canDelete && (
-        <section aria-labelledby="delete-heading" className="flex flex-col gap-4 border-t border-line pt-6">
-          <h2 id="delete-heading" className="text-lg font-semibold">
-            Delete agent
-          </h2>
-          <p>
-            This permanently deletes the agent, every saved version of its configuration, and
-            everyone&apos;s conversations with it. Conversations are private: you cannot see what
-            you would delete. Type the agent name to confirm.
-          </p>
-          <label className="flex flex-col gap-1.5 text-sm font-medium">
-            Agent name
-            <input
-              value={typedName}
-              onChange={(event) => setTypedName(event.target.value)}
-              autoComplete="off"
-              className="rounded-md border border-line px-3 py-2"
-            />
-          </label>
-          <button
-            type="button"
-            disabled={typedName !== agent.name}
-            aria-disabled={pending}
-            onClick={() => void remove()}
-            className={dangerButtonClass}
-          >
-            Delete permanently
-          </button>
-        </section>
+        <details className="border-t border-line pt-4">
+          <summary className="cursor-pointer text-sm font-medium text-muted hover:text-fg">
+            Danger zone
+          </summary>
+          <section aria-labelledby="delete-heading" className="mt-4 flex flex-col gap-4">
+            <h2 id="delete-heading" className="text-base font-semibold">
+              Delete agent
+            </h2>
+            <p>
+              This permanently deletes the agent, every saved version of its configuration, and
+              everyone&apos;s conversations with it. Conversations are private: you cannot see what
+              you would delete. Type the agent name to confirm.
+            </p>
+            <label className="flex flex-col gap-1.5 text-sm font-medium">
+              Agent name
+              <input
+                value={typedName}
+                onChange={(event) => setTypedName(event.target.value)}
+                autoComplete="off"
+                className="rounded-md border border-line px-3 py-2"
+              />
+            </label>
+            <button
+              type="button"
+              disabled={typedName !== agent.name}
+              aria-disabled={pending}
+              onClick={() => void remove()}
+              className={dangerButtonClass}
+            >
+              Delete permanently
+            </button>
+          </section>
+        </details>
       )}
       {error?.place === "delete" && <p role="alert">{error.text}</p>}
     </div>

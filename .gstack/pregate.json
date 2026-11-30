@@ -78,6 +78,7 @@
       "frontend/src/features/auth/AccountView.test.tsx",
       "frontend/src/features/auth/AuthForm.test.tsx",
       "frontend/src/features/auth/Turnstile.test.tsx",
+      "frontend/src/features/chat/MessageItem.test.tsx",
       "frontend/src/features/chat/chat.test.tsx",
       "frontend/src/features/knowledge/knowledge.test.tsx",
       "frontend/src/features/legal/legal.test.tsx",

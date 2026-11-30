@@ -100,6 +100,11 @@ async function shoot(context, name, url, signedOut = false) {
       // Signup's human check keeps a request open forever: never network-idle.
       await page.goto(`${BASE}${url}`, { waitUntil: url === "/register" ? "load" : "networkidle" });
       await page.waitForTimeout(signedOut ? 1500 : 400);
+      // As tall as the page, so that what is sized to the window (the fixed sidebar, the pinned
+      // chat composer) is drawn as a person would see it, not cut at the first screen.
+      const tall = await page.evaluate(() => document.documentElement.scrollHeight);
+      await page.setViewportSize({ width, height: Math.max(height, tall) });
+      await page.waitForTimeout(150);
       await page.screenshot({ path: path.join(OUT, `${name}-${width}-${scheme}.png`), fullPage: true });
     }
   }

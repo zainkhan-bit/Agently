@@ -26,6 +26,15 @@ Screenshots of every page at 1440 px and 390 px, light and dark: `docs/design/be
 - **Chat.** One readable column (680 px). The person's messages sit in a quiet grey block; the agent's answers are plain text under its name with a small green dot, so the two read differently without bubbles everywhere. Sources and tools used are small muted text. The composer is one panel with the notice of who receives what, the help text and Send; deleting the conversation is set apart below a line.
 - **Dashboard.** A calm overview: the workspace name and a New agent button; one row of four figures (agents, members with your role, model calls and estimated cost this month); your five most recent answers, each linking to that agent's conversations. Each part loads on its own and shows a dash if it fails.
 
+## Round 2 (2026-12-01)
+
+- **Shell.** On large screens the sidebar is fixed to the window's full height and scrolls on its own; the page scrolls beside it, and the footer sits in the page column. Long emails are cut with an ellipsis (full text in a tooltip; screen readers read it whole).
+- **Chat.** The composer (with the status line and Stop answering) is pinned to the bottom of the window; the page keeps focused content clear of it (`scroll-padding-bottom`). A day heading appears where the day changes; each message's time appears on hover, its version only in the tooltip, and screen readers get both. "Remember this" appears on hover or keyboard focus of the person's message; on touch screens these are always shown.
+- **Danger zone.** Deleting a conversation or an agent sits in a closed "Danger zone" at the bottom; the warnings and the typed-name confirmation are unchanged inside it.
+- **Agent pages.** Tabs: Overview, Chats, Knowledge, Memory, Versions (a navigation of links, the current one marked).
+- **Primary buttons** use the same deep green (`--primary`, white text) in light and dark; the lighter green stays for focus rings, current navigation and small marks in dark mode.
+- **Home.** No system status for visitors (developers have `/dev/status`, absent from production). Under the buttons, a static example of one answer with its source, drawn with the chat's own message component on the server, with no script and no image.
+
 ## Tokens
 
 All in `frontend/src/app/globals.css`, as CSS variables, light and dark from the same names, exposed to Tailwind through `@theme inline` (`bg-surface`, `text-muted`, `border-line`, …). Components never use raw colours.

@@ -12,11 +12,12 @@ import { focusContentOnFollow } from "@/lib/focusContent";
 import { usePageRouter } from "@/lib/usePageRouter";
 
 import { AgentMissing } from "./AgentMissing";
-import { agentPath, versionPath, versionsPath } from "./paths";
+import { versionPath, versionsPath } from "./paths";
 import type { VersionPage, VersionSummary } from "./types";
 import { useAgent } from "./useAgent";
 import { SavedBy } from "./SavedBy";
 import { Loading } from "@/components/Skeleton";
+import { AgentTabs } from "@/features/agents/AgentTabs";
 
 type State =
   | { kind: "loading" }
@@ -99,20 +100,14 @@ export function VersionHistory({ workspaceId, agentId }: { workspaceId: string; 
 
   return (
     <div className="flex flex-col gap-6">
-      <Link
-        href={agentPath(workspaceId, agentId)}
-        onClick={focusContentOnFollow}
-        className="max-w-full self-start break-words whitespace-pre-wrap underline"
-      >
-        Back to {agent.name}
-      </Link>
       <PageHeading
         title={`Version history: ${agent.name}`}
         className="break-words whitespace-pre-wrap"
       >
         Version history of {agent.name}
       </PageHeading>
-      <ol reversed className="divide-y divide-line rounded-xl border border-line bg-surface">
+      <AgentTabs workspaceId={workspaceId} agentId={agentId} current="versions" />
+      <ol reversed aria-label="Versions" className="divide-y divide-line rounded-xl border border-line bg-surface">
         {versions.map((version) => (
           <li key={version.id} className="px-5 py-4 break-words">
             <Link

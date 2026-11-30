@@ -24,7 +24,7 @@ export default function RootLayout({
     <html lang="en" className={`${geist.variable} ${geistMono.variable}`}>
       <body className="flex min-h-screen flex-col">
         {children}
-        <SiteFooter />
+        <SiteFooter root />
       </body>
     </html>
   );

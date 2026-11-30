@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { buttonClass, dangerButtonClass, primaryButtonClass } from "@/components/buttonClass";
@@ -8,7 +7,7 @@ import { ErrorRetry } from "@/components/ErrorRetry";
 import { PageHeading } from "@/components/PageHeading";
 import { AgentMissing } from "@/features/agents/AgentMissing";
 import { noticeText } from "@/features/agents/disclosure";
-import { agentPath, sourcesPath } from "@/features/agents/paths";
+import { sourcesPath } from "@/features/agents/paths";
 import { useAgent } from "@/features/agents/useAgent";
 import { useBuilder } from "@/features/agents/useBuilder";
 import { formatTime } from "@/features/chat/time";
@@ -18,6 +17,7 @@ import { usePageRouter } from "@/lib/usePageRouter";
 
 import { type KnowledgeSource, SOURCES_PAGE, type SourcePage, STATUS_LABEL } from "./types";
 import { Loading } from "@/components/Skeleton";
+import { AgentTabs } from "@/features/agents/AgentTabs";
 
 const POLL_MS = 3_000;
 const textClass = "break-words whitespace-pre-wrap";
@@ -166,12 +166,10 @@ export function KnowledgeView({ workspaceId, agentId }: Props) {
 
   return (
     <div className="flex flex-col gap-6">
-      <Link href={agentPath(workspaceId, agentId)} className="self-start text-sm text-muted underline hover:text-fg">
-        Back to {agent.name}
-      </Link>
       <PageHeading title={`Knowledge of ${agent.name}`} className={textClass}>
         Knowledge of {agent.name}
       </PageHeading>
+      <AgentTabs workspaceId={workspaceId} agentId={agentId} current="knowledge" />
       <p>
         Documents this agent uses to answer, with their sources shown under each answer. Anyone in
         the workspace can add or delete them. PDF, DOCX, TXT and Markdown, up to 10 MB each.

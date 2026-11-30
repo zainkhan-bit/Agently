@@ -14,6 +14,7 @@ import { writeLastWorkspace } from "@/lib/lastWorkspace";
 import { confirmLeave } from "@/lib/unsavedChanges";
 
 import { Sidebar } from "./Sidebar";
+import { SiteFooter } from "@/features/legal/SiteFooter";
 
 type State =
   | { kind: "loading" }
@@ -123,15 +124,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
   return (
-    <div className="flex-1 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+    // The sidebar is fixed to the window's full height on large screens and scrolls on its own;
+    // the page scrolls beside it. The footer moves into the page column (the root one hides).
+    <div data-app-shell className="flex-1 lg:pl-60">
       <a
         href="#content"
-        className="sr-only rounded-md bg-surface underline focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:p-2"
+        className="sr-only rounded-md bg-surface underline focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:p-2"
       >
         Skip to content
       </a>
       <header
-        className="border-line bg-subtle max-lg:border-b lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-y-auto lg:border-r"
+        className="border-line bg-subtle max-lg:border-b lg:fixed lg:inset-y-0 lg:left-0 lg:z-20 lg:flex lg:w-60 lg:flex-col lg:overflow-y-auto lg:border-r"
         onKeyDown={onKeyDown}
       >
         <div className="flex items-center justify-between gap-4 px-5 py-4">
@@ -160,15 +163,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           />
         </div>
       </header>
-      <main
-        id="content"
-        ref={main}
-        tabIndex={-1}
-        className="mx-auto w-full max-w-3xl min-w-0 px-5 py-8 outline-none lg:px-10 lg:py-12"
-      >
-        {/* Another account never sees pages loaded for the previous one. */}
-        <Fragment key={state.user.id}>{children}</Fragment>
-      </main>
+      <div className="flex min-h-screen flex-col">
+        <main
+          id="content"
+          ref={main}
+          tabIndex={-1}
+          className="mx-auto w-full max-w-3xl min-w-0 flex-1 px-5 py-8 outline-none lg:px-10 lg:py-12"
+        >
+          {/* Another account never sees pages loaded for the previous one. */}
+          <Fragment key={state.user.id}>{children}</Fragment>
+        </main>
+        <SiteFooter />
+      </div>
     </div>
   );
 }

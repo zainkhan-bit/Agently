@@ -83,7 +83,7 @@ describe("memory", () => {
   it("is linked from the agent page", async () => {
     routes["GET /api/workspaces/w1/members"] = () => Response.json([]);
     render(<AgentView workspaceId="w1" agentId="a1" />);
-    const link = await screen.findByRole("link", { name: "Your memory" });
+    const link = await screen.findByRole("link", { name: "Memory" });
     expect(link).toHaveAttribute("href", "/workspaces/w1/agents/a1/memory");
   });
 

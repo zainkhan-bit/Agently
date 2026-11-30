@@ -1,6 +1,6 @@
 import { brand } from "@/config/brand";
 import { HomeNav } from "@/features/auth/HomeNav";
-import { ServiceStatus } from "@/features/system/ServiceStatus";
+import { ProductPreview } from "@/features/home/ProductPreview";
 
 export default function Home() {
   return (
@@ -15,7 +15,7 @@ export default function Home() {
         <p className="mt-4 text-base text-muted">{brand.description}</p>
       </header>
       <HomeNav />
-      <ServiceStatus />
+      <ProductPreview />
     </main>
   );
 }

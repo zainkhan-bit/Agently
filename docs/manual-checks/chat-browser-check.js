@@ -100,6 +100,8 @@ async function main(browser) {
   // From the agent to a new conversation.
   await page.goto(agentUrl);
   await heading("Helper").waitFor();
+  // The warning sits with the delete button, in the Danger zone: read before anyone can delete.
+  await page.locator("summary", { hasText: "Danger zone" }).click();
   check("owners are told that deleting the agent deletes everyone's conversations", await page.getByText("everyone's conversations with it").isVisible());
   await page.getByRole("link", { name: "Chat with this agent" }).click();
   await heading("Conversations with Helper").waitFor();
@@ -226,6 +228,7 @@ async function main(browser) {
 
   // Deleting.
   await page.goto(chatUrl);
+  await page.locator("summary", { hasText: "Danger zone" }).click(); // deleting sits in the closed Danger zone
   await button("Delete permanently").click();
   await page.waitForURL(`${agentUrl}/conversations`);
   await page.getByText("No conversations yet.").waitFor();

@@ -66,7 +66,9 @@ export function Sidebar({ user, workspaces, routeId, pathname, onNavigate }: Pro
         </ul>
       </nav>
       <div className="mt-auto flex flex-col gap-2 border-t border-line px-3 pt-4">
-        <p className="text-xs break-all text-muted">{user.email}</p>
+        <p className="truncate text-xs text-muted" title={user.email}>
+          {user.email}
+        </p>
         <SignOutButton />
       </div>
     </div>

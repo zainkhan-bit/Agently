@@ -11,7 +11,7 @@ import {
   useState,
 } from "react";
 
-import { buttonClass, dangerButtonClass, linkButtonClass, primaryButtonClass } from "@/components/buttonClass";
+import { buttonClass, dangerButtonClass, primaryButtonClass } from "@/components/buttonClass";
 import { ErrorRetry } from "@/components/ErrorRetry";
 import { PageHeading } from "@/components/PageHeading";
 import { AgentMissing } from "@/features/agents/AgentMissing";
@@ -27,12 +27,12 @@ import { ApiError, apiFetch, apiSend, errorMessage, NetworkError } from "@/lib/a
 import { usePageRouter } from "@/lib/usePageRouter";
 
 import { StreamBrokenError, streamEvents, streamMessage } from "./stream";
-import { formatTime } from "./time";
-import type { Approval, ChatMessage, MessagePage, Source } from "./types";
+import { DECIDED, MessageItem, textClass } from "./MessageItem";
+import { formatTime, newDay } from "./time";
+import type { Approval, ChatMessage, MessagePage } from "./types";
 import { Loading } from "@/components/Skeleton";
 
 const MAX_CHARACTERS = 8_000;
-const textClass = "break-words whitespace-pre-wrap";
 
 type History =
   | { kind: "loading" }
@@ -77,13 +77,6 @@ function mergeApprovals(approvals: Approval[], added: Approval[]): Approval[] {
 
 /** Whether it belongs to the answer that waits now, as the server says. */
 const waitingFor = (approval: Approval) => approval.waiting;
-
-const DECIDED: Record<Approval["status"], string> = {
-  pending: "Waiting for your decision",
-  approved: "Approved",
-  denied: "Denied",
-  expired: "Expired",
-};
 
 /** What could make the last message worth repeating: it was the person's, and is unanswered. */
 function unanswered(messages: ChatMessage[]): ChatMessage | null {
@@ -616,10 +609,11 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
         <p>No messages yet. Write the first one below.</p>
       ) : (
         <ol aria-label="Conversation" className="flex flex-col gap-7">
-          {messages.map((message) => (
+          {messages.map((message, index) => (
             <Fragment key={message.id}>
               <MessageItem
                 message={message}
+                showDay={newDay(messages[index - 1]?.created_at, message.created_at)}
                 decided={approvals.filter(
                   (approval) =>
                     approval.answer_sequence === message.sequence && approval.status !== "pending",
@@ -754,26 +748,27 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
           )}
         </ol>
       )}
-      <p role="status" aria-live="polite">
-        {pending ? STATUS[pending.phase] : outcome && !outcome.alert ? outcome.text : ""}
-      </p>
-      {!pending && outcome?.alert && <p role="alert">{outcome.text}</p>}
-      <div className="flex flex-wrap gap-2">
-        {running && (
-          <button
-            type="button"
-            onClick={() => void stopAnswer()}
-            aria-disabled={pending.phase === "stopping"}
-            className={buttonClass}
-          >
-            Stop answering
-          </button>
-        )}
-        {repeatable && canSend && (
-          <button type="button" onClick={retry} className={buttonClass}>
-            Retry the last message
-          </button>
-        )}
+      <div data-pinned-composer className="sticky bottom-0 z-10 -mx-1 flex flex-col gap-2 bg-bg px-1 pt-2 pb-4">
+        <p role="status" aria-live="polite" className="text-sm text-muted empty:sr-only">
+          {pending ? STATUS[pending.phase] : outcome && !outcome.alert ? outcome.text : ""}
+        </p>
+        {!pending && outcome?.alert && <p role="alert">{outcome.text}</p>}
+        <div className="flex flex-wrap gap-2">
+          {running && (
+            <button
+              type="button"
+              onClick={() => void stopAnswer()}
+              aria-disabled={pending.phase === "stopping"}
+              className={buttonClass}
+            >
+              Stop answering
+            </button>
+          )}
+          {repeatable && canSend && (
+            <button type="button" onClick={retry} className={buttonClass}>
+              Retry the last message
+            </button>
+          )}
       </div>
       <form onSubmit={submit} className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-4">
         <p role="note" id="chat-notice" aria-live="polite" className="text-sm text-muted">
@@ -789,13 +784,13 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
           maxLength={MAX_CHARACTERS}
-          rows={4}
+          rows={3}
           disabled={!canSend}
           aria-describedby="chat-notice chat-help"
           className="w-full resize-y rounded-md border px-3 py-2"
         />
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p id="chat-help" className="text-xs text-muted">
+          <p id="chat-help" className="text-xs text-muted max-sm:sr-only">
             {waiting.length > 0
               ? "Approve or deny the agent's request above, or continue the answer, before writing again."
               : `Enter sends, Shift+Enter starts a new line. At most ${MAX_CHARACTERS.toLocaleString()} characters.`}
@@ -810,86 +805,38 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
           </button>
         </div>
       </form>
-      <section aria-labelledby="delete-heading" className="flex flex-col gap-3 border-t border-line pt-6">
-        <h2 id="delete-heading" className="text-sm font-medium text-muted">
-          Delete conversation
-        </h2>
-        {fromHere > 0 && (
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={deleteNotes}
-              onChange={(event) => setDeleteNotes(event.target.checked)}
-            />
-            Also delete the {fromHere} {fromHere === 1 ? "note" : "notes"} saved from this
-            conversation
-          </label>
-        )}
-        <button
-          type="button"
-          aria-disabled={running}
-          onClick={() => void remove()}
-          className={dangerButtonClass}
-        >
-          Delete permanently
-        </button>
-      </section>
+      </div>
+      <details className="border-t border-line pt-4">
+        <summary className="cursor-pointer text-sm font-medium text-muted hover:text-fg">
+          Danger zone
+        </summary>
+        <section aria-labelledby="delete-heading" className="mt-4 flex flex-col gap-3">
+          <h2 id="delete-heading" className="text-base font-semibold">
+            Delete conversation
+          </h2>
+          {fromHere > 0 && (
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={deleteNotes}
+                onChange={(event) => setDeleteNotes(event.target.checked)}
+              />
+              Also delete the {fromHere} {fromHere === 1 ? "note" : "notes"} saved from this
+              conversation
+            </label>
+          )}
+          <button
+            type="button"
+            aria-disabled={running}
+            onClick={() => void remove()}
+            className={dangerButtonClass}
+          >
+            Delete permanently
+          </button>
+        </section>
+      </details>
     </div>
   );
-}
-
-type MessageProps = {
-  message: ChatMessage;
-  agentName: string;
-  onRemember?: () => void;
-  /** Requests this answer made and their outcome. */
-  decided?: Approval[];
-};
-
-function MessageItem({ message, agentName, onRemember, decided = [] }: MessageProps) {
-  const mine = message.role === "user";
-  return (
-    <li className={`flex flex-col gap-1.5 ${mine ? "rounded-xl bg-subtle px-4 py-3" : ""}`}>
-      <span className="flex flex-wrap items-center gap-x-2 text-sm font-medium">
-        {!mine && <span aria-hidden="true" className="size-2 rounded-full bg-accent" />}
-        {mine ? "You" : agentName}{" "}
-        <span className="text-xs font-normal text-muted">
-          {formatTime(message.created_at)}
-          {!mine && message.agent_version !== null && ` · version ${message.agent_version}`}
-        </span>
-      </span>
-      <p className={textClass}>{message.content}</p>
-      {!mine && message.sources.length > 0 && (
-        <p className={`text-xs text-muted ${textClass}`}>
-          Sources: {sourceLabels(message.sources).join("; ")}
-        </p>
-      )}
-      {!mine && (message.tools_used?.length ?? 0) > 0 && (
-        <p className="text-xs text-muted">Used {message.tools_used!.map(toolLabel).join(", ")}</p>
-      )}
-      {decided.map((approval) => (
-        <p key={approval.id} className="text-xs text-muted">
-          {DECIDED[approval.status]}: {toolLabel(approval.tool_name)}
-        </p>
-      ))}
-      {onRemember && (
-        <button type="button" onClick={onRemember} className={`${linkButtonClass} text-xs`}>
-          Remember this
-        </button>
-      )}
-    </li>
-  );
-}
-
-/** Each document and page once, first cited first; every deleted document as one. */
-function sourceLabels(sources: Source[]): string[] {
-  const labels: string[] = [];
-  for (const { name, page } of sources) {
-    const label =
-      name === null ? "deleted document" : page === null ? name : `${name}, page ${page}`;
-    if (!labels.includes(label)) labels.push(label);
-  }
-  return labels;
 }
 
 function ConversationMissing({ workspaceId, agentId }: { workspaceId: string; agentId: string }) {

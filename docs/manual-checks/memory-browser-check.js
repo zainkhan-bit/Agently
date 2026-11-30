@@ -105,7 +105,7 @@ async function main(browser) {
   // From the agent page to an empty Memory tab.
   await page.goto(agentUrl);
   await heading("Helper").waitFor();
-  await page.getByRole("link", { name: "Your memory" }).click();
+  await page.getByRole("link", { name: "Memory" }).click();
   await heading("Your memory for Helper").waitFor();
   await page.getByText("No notes yet.").waitFor();
   check("memory starts on", await page.getByRole("heading", { name: "Memory is on" }).isVisible());
@@ -206,6 +206,7 @@ async function main(browser) {
 
   // Deleting the chat offers to delete its note, unchecked; checked, the note goes too.
   await page.goto(chatUrl);
+  await page.locator("summary", { hasText: "Danger zone" }).click(); // deleting sits in the closed Danger zone
   const box = page.getByLabel("Also delete the 1 note saved from this conversation");
   await box.waitFor();
   check("deleting the chat offers to delete its note, unchecked", !(await box.isChecked()));
