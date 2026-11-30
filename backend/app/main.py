@@ -8,6 +8,7 @@ from app.core.logs import configure_logging
 from app.core.metrics import MetricsMiddleware
 from app.core.origin_guard import OriginGuardMiddleware
 from app.core.request_id import RequestIdMiddleware
+from app.core.security_headers import SecurityHeadersMiddleware
 from app.modules import health
 from app.modules.activity import router as activity
 from app.modules.agent_builder import router as agent_builder
@@ -43,6 +44,7 @@ def create_app() -> FastAPI:
     # Last added is outermost: rejected requests still get a request ID.
     app.add_middleware(OriginGuardMiddleware, allowed_origins=settings.allowed_origins)
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(MetricsMiddleware)  # outermost: counts refusals and crashes too
     register_error_handlers(app)
     app.include_router(health.router, prefix="/api")

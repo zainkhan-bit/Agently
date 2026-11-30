@@ -5,6 +5,7 @@ turns, and then decide from the locked rows. The role seen when the request star
 trusted: the caller may have been demoted or removed while waiting.
 """
 
+import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -17,6 +18,8 @@ from app.core.errors import ConflictError, NotFoundError, PermissionDeniedError
 from app.modules.identity.models import User
 from app.modules.knowledge import storage as knowledge_storage
 from app.modules.workspaces.models import Membership, Workspace
+
+logger = logging.getLogger(__name__)
 
 MAX_OWNED_WORKSPACES = 20
 PERSONAL_WORKSPACE_NAME = "Personal workspace"
@@ -87,6 +90,7 @@ def delete_workspace(db: Session, context: WorkspaceContext) -> None:
     files = knowledge_storage.files_of(db, workspace_id=context.workspace.id)
     db.execute(delete(Workspace).where(Workspace.id == context.workspace.id))
     db.commit()
+    logger.info("workspace deleted (workspace=%s by=%s)", context.workspace.id, context.user_id)
     knowledge_storage.remove(files)  # after the commit: a file can outlive its record, not reverse
 
 
@@ -112,6 +116,13 @@ def change_role(db: Session, context: WorkspaceContext, user_id: uuid.UUID, role
         membership.role = role
     user = membership.user
     db.commit()
+    logger.info(
+        "member role set (workspace=%s user=%s role=%s by=%s)",
+        context.workspace.id,
+        user_id,
+        role,
+        context.user_id,
+    )
     return user
 
 
@@ -121,6 +132,12 @@ def remove_member(db: Session, context: WorkspaceContext, user_id: uuid.UUID) ->
     _check_not_last_owner(owners, membership)
     db.delete(membership)
     db.commit()
+    logger.info(
+        "member removed (workspace=%s user=%s by=%s)",
+        context.workspace.id,
+        user_id,
+        context.user_id,
+    )
 
 
 def leave_workspace(db: Session, context: WorkspaceContext) -> None:
@@ -129,6 +146,54 @@ def leave_workspace(db: Session, context: WorkspaceContext) -> None:
     _check_not_last_owner(owners, membership)
     db.delete(membership)
     db.commit()
+    logger.info("member left (workspace=%s user=%s)", context.workspace.id, context.user_id)
+
+
+class SoleOwnerError(ConflictError):
+    code = "sole_owner"
+    message = (
+        "You are the only owner of a workspace that has other members. Make someone else an "
+        "owner there, or delete that workspace, first."
+    )
+
+
+def leave_all_for_deletion(db: Session, user_id: uuid.UUID) -> list[str]:
+    """Before an account is deleted: refuse while it is the last owner of a workspace that has
+    other members, and delete the workspaces it alone belongs to. Its memberships, and with them
+    its conversations and notes everywhere, go with the user row (ADR-0005 decision 5). Returns
+    the stored files to remove once the deletion is committed. Does not commit.
+
+    The user row is locked first, so no ownership change of this user runs meanwhile, then each
+    workspace in id order, as every write in it does.
+    """
+    limit_write_time(db)
+    db.execute(select(User.id).where(User.id == user_id).with_for_update())
+    workspace_ids = db.scalars(
+        select(Membership.workspace_id)
+        .where(Membership.user_id == user_id)
+        .order_by(Membership.workspace_id)
+    ).all()
+    files: list[str] = []
+    for workspace_id in workspace_ids:
+        db.execute(
+            select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(key_share=True)
+        )
+        members = db.execute(
+            select(Membership.user_id, Membership.role)
+            .where(Membership.workspace_id == workspace_id)
+            .order_by(Membership.id)
+            .with_for_update()
+        ).all()
+        mine = [row for row in members if row.user_id == user_id]
+        others = [row for row in members if row.user_id != user_id]
+        if not mine:
+            continue  # removed meanwhile
+        if not others:
+            files += knowledge_storage.files_of(db, workspace_id=workspace_id)
+            db.execute(delete(Workspace).where(Workspace.id == workspace_id))
+        elif mine[0].role == "owner" and not any(row.role == "owner" for row in others):
+            raise SoleOwnerError()
+    return files
 
 
 def lock_for_member_write(db: Session, context: WorkspaceContext) -> None:

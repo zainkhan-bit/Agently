@@ -7,6 +7,7 @@ import { PageHeading } from "@/components/PageHeading";
 import { ApiError, apiFetch, errorMessage } from "@/lib/api";
 import { usePageRouter } from "@/lib/usePageRouter";
 
+import { DeleteAccount } from "./DeleteAccount";
 import { SignOutButton } from "./SignOutButton";
 import type { User } from "./types";
 
@@ -44,6 +45,7 @@ export function AccountView() {
       <PageHeading>Account</PageHeading>
       <p className="break-words">Signed in as {state.email}</p>
       <SignOutButton />
+      <DeleteAccount />
     </div>
   );
 }

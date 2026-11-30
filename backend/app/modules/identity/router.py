@@ -5,7 +5,12 @@ from fastapi import APIRouter, Response, status
 from app.modules.identity import service, sessions
 from app.modules.identity.dependencies import CurrentUser, Db, Info, SessionToken
 from app.modules.identity.models import User
-from app.modules.identity.schemas import LoginRequest, PublicUser, RegisterRequest
+from app.modules.identity.schemas import (
+    DeleteAccountRequest,
+    LoginRequest,
+    PublicUser,
+    RegisterRequest,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -52,3 +57,12 @@ def logout(response: Response, db: Db, token: SessionToken, info: Info) -> None:
 @router.get("/me", response_model=PublicUser)
 def me(user: CurrentUser) -> User:
     return user
+
+
+@router.post("/delete-account", status_code=status.HTTP_204_NO_CONTENT)
+def delete_account(
+    body: DeleteAccountRequest, response: Response, user: CurrentUser, db: Db, info: Info
+) -> None:
+    """Permanent. The session goes with the account, and its cookie is cleared."""
+    service.delete_account(db, user, body.password.get_secret_value(), info)
+    sessions.clear_cookie(response)

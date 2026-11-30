@@ -2,7 +2,9 @@
   "runner": "python scripts/run_tests.py {files}",
   "dependencies": {
     "backend/**": [
+      "backend/tests/test_account_deletion.py",
       "backend/tests/test_activity_api.py",
+      "backend/tests/test_admin_events.py",
       "backend/tests/test_agent_builder.py",
       "backend/tests/test_agent_concurrency.py",
       "backend/tests/test_agent_versions.py",

@@ -35,6 +35,7 @@ Each requirement is testable. IDs are referenced from tests and `PROJECT_STATUS.
 - **AUTH-2** Sign in / sign out. *AC:* wrong password and unknown email return the same error; sign-out invalidates the session server-side.
 - **AUTH-3** Session retrieval. *AC:* `GET /api/auth/me` returns the user for a valid session, 401 for missing/expired/revoked sessions.
 - **AUTH-4** Rate limiting. *AC:* repeated failed sign-ins from one IP/email are throttled with 429.
+- **AUTH-5** Delete one's own account (Slice 6.5). *AC:* needs the password and the typed confirmation "delete my account"; a wrong password counts as a failed sign-in; refused while the person is the last owner of a workspace with other members; workspaces they alone belong to are deleted with their files; their conversations and notes go everywhere; agents they made in shared workspaces stay; usage rows stay without the account (ADR-0005).
 
 ### Workspaces (WS)
 - **WS-1** A workspace is created for a new user, who becomes owner. *AC:* membership row with role `owner` exists.

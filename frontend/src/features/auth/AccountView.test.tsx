@@ -68,4 +68,48 @@ describe("AccountView", () => {
     expect(replace).not.toHaveBeenCalled();
     expect(screen.getByText("Signed in as a@example.com")).toBeInTheDocument();
   });
+
+  it("deletes the account only after the password and the typed confirmation", async () => {
+    fetchMock.mockResolvedValueOnce(signedIn());
+    render(<AccountView />);
+    const button = await screen.findByRole("button", { name: "Delete my account for good" });
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Your password"), { target: { value: "secret pw" } });
+    fireEvent.change(screen.getByLabelText('Type "delete my account" to confirm'), {
+      target: { value: "delete my" },
+    });
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Type "delete my account" to confirm'), {
+      target: { value: "delete my account" },
+    });
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    fireEvent.click(button);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/login"));
+    const [url, init] = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+    expect(url).toBe("/api/auth/delete-account");
+    expect(JSON.parse(String(init.body))).toEqual({
+      password: "secret pw",
+      confirm: "delete my account",
+    });
+  });
+
+  it("says why an account was not deleted and stays signed in", async () => {
+    fetchMock.mockResolvedValueOnce(signedIn());
+    render(<AccountView />);
+    fireEvent.change(await screen.findByLabelText("Your password"), {
+      target: { value: "secret pw" },
+    });
+    fireEvent.change(screen.getByLabelText('Type "delete my account" to confirm'), {
+      target: { value: "delete my account" },
+    });
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { error: { code: "sole_owner", message: "You are the only owner of a workspace." } },
+        { status: 409 },
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Delete my account for good" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("You are the only owner");
+    expect(replace).not.toHaveBeenCalled();
+  });
 });

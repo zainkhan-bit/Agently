@@ -4,6 +4,7 @@ Every write locks the workspace, then the caller's membership, then the agent, a
 the locked rows. What the request saw when it started is not trusted.
 """
 
+import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -25,6 +26,8 @@ from app.modules.workspaces.service import (
     lock_for_member_write,
     lock_owners_as_owner,
 )
+
+logger = logging.getLogger(__name__)
 
 MAX_VERSIONS = 200
 VERSION_PAGE = 20
@@ -209,6 +212,12 @@ def delete_agent(db: Session, context: WorkspaceContext, agent_id: uuid.UUID) ->
     if deleted.rowcount == 0:
         raise NotFoundError()
     db.commit()
+    logger.info(
+        "agent deleted (workspace=%s agent=%s by=%s)",
+        context.workspace.id,
+        agent_id,
+        context.user_id,
+    )
     knowledge_storage.remove(files)  # after the commit: a file can outlive its record, not reverse
 
 

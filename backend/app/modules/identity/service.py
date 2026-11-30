@@ -9,16 +9,29 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core import clock
-from app.core.errors import AuthenticationError, ConflictError, RateLimitError
+from app.core.errors import (
+    AuthenticationError,
+    ConflictError,
+    PermissionDeniedError,
+    RateLimitError,
+)
 from app.modules.identity import events, passwords, sessions, throttle
 from app.modules.identity.events import RequestInfo
 from app.modules.identity.models import User
+from app.modules.knowledge import storage as knowledge_storage
 from app.modules.workspaces import service as workspaces
 
 
 class InvalidCredentialsError(AuthenticationError):
     code = "invalid_credentials"
     message = "Email or password is incorrect."
+
+
+class WrongPasswordError(PermissionDeniedError):
+    """Not 401: the session is fine, and the page must not sign the person out."""
+
+    code = "wrong_password"
+    message = "The password is incorrect. Your account was not deleted."
 
 
 class RegistrationFailedError(ConflictError):
@@ -69,6 +82,31 @@ def login(db: Session, email: str, password: str, info: RequestInfo) -> tuple[Us
     db.commit()
     events.log("login_succeeded", info, user.id)
     return user, token
+
+
+def delete_account(db: Session, user: User, password: str, info: RequestInfo) -> None:
+    """Delete the account for good, after its password. Workspaces it alone belongs to go with
+    it; it must not be the last owner of a workspace with other members. Usage rows stay, without
+    the account (ADR-0005 decision 3). A wrong password counts as a failed login."""
+    limits = throttle.login_limits(user.email, info.ip)
+    event_ids = throttle.record_attempt(db, limits)
+    if event_ids is None:
+        events.log("account_delete_throttled", info, user.id)
+        raise RateLimitError()
+    if not passwords.verify_password(user.password_hash, password):
+        events.log("account_delete_failed", info, user.id)
+        raise WrongPasswordError()
+    throttle.clear_after_login(db, limits, event_ids)
+    user_id = user.id
+    try:
+        files = workspaces.leave_all_for_deletion(db, user_id)
+        db.delete(user)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    knowledge_storage.remove(files)  # after the commit: a file can outlive its record
+    events.log("account_deleted", info, user_id)
 
 
 def logout(db: Session, token: str | None, info: RequestInfo) -> None:

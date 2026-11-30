@@ -113,3 +113,11 @@ def test_unexpected_error_returns_safe_message() -> None:
     assert response.status_code == 500
     assert response.json()["error"]["code"] == "internal_error"
     assert "internal detail" not in response.text
+
+
+def test_every_api_response_has_the_security_headers(client) -> None:
+    for response in (client.get("/api/health"), client.get("/api/nothing-here")):
+        assert response.headers["x-content-type-options"] == "nosniff"
+        assert response.headers["x-frame-options"] == "DENY"
+        assert response.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+        assert "camera=()" in response.headers["permissions-policy"]

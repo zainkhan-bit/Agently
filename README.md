@@ -187,4 +187,4 @@ Stop the dev servers with `Ctrl+C`. Docker database: `docker compose down` (add 
 
 ## Security
 
-Never commit `.env` files or keys; the repository is public. Authentication rules: `docs/decisions/ADR-0003-session-authentication.md`. A general `docs/SECURITY.md` is not written yet.
+Never commit `.env` files or keys; the repository is public. How to report a vulnerability: `SECURITY.md`. Authentication rules: `docs/decisions/ADR-0003-session-authentication.md`. Running, watching and restoring the server: `docs/RUNBOOK.md`.

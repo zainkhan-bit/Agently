@@ -3,7 +3,7 @@
 import re
 import uuid
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, SecretStr
 from pydantic_core import PydanticCustomError
@@ -54,6 +54,14 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: Email
     password: Annotated[SecretStr, AfterValidator(_check_login_password)]
+
+
+class DeleteAccountRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    password: Annotated[SecretStr, AfterValidator(_check_login_password)]
+    # Typed by the person, so that a slip of the mouse deletes nothing.
+    confirm: Literal["delete my account"]
 
 
 class PublicUser(BaseModel):

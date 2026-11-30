@@ -50,6 +50,7 @@ PREFIX = "/api/workspaces"
 # must only ever use the caller's own user id.
 NO_WORKSPACE_ROUTES = {
     ("GET", "/api/auth/me"),
+    ("POST", "/api/auth/delete-account"),  # the caller's own account only
     ("GET", PREFIX),
     ("POST", PREFIX),
 }
