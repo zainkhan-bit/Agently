@@ -369,3 +369,37 @@ def test_the_memory_rule_changes_only_when_the_tool_is_offered(m) -> None:
     system = m.spy.calls[0][0][0].content
     assert "save_memory_note tool" in system
     assert "You cannot save anything for later conversations" not in system
+
+
+def test_the_continued_answer_is_given_the_earlier_rounds_of_the_turn(a, db_session) -> None:
+    send(a, f'Look it up, then change it\n[[tool:echo {{"text": "first"}}]]\n{ASK}')
+    assert a.tools.names() == ["echo"]
+    (asked,) = asks(a)
+    decide(a, asked["id"], True)
+    response, events = go_on(a)
+    assert events[-1][0] == "done", response.text
+    assert a.tools.names() == ["echo", "danger"]  # the earlier call never runs again
+    given, offered = a.spy.calls[-1]
+    assert offered == ()
+    later = [(m.role.value, [c.name for c in m.tool_calls], m.tool_call_id) for m in given[2:]]
+    echo_id = given[2].tool_calls[0].id
+    danger_id = given[4].tool_calls[0].id
+    assert later == [
+        ("assistant", ["echo"], None),
+        ("tool", [], echo_id),
+        ("assistant", ["danger"], None),
+        ("tool", [], danger_id),
+    ]
+    assert "echo: first" in given[3].content
+    assert "changed: hello" in given[5].content
+    # Only the last reply's own text goes with its call.
+    assert given[4].content == "Using a tool.\n"
+
+
+def test_the_continued_answer_keeps_the_language_rule(a) -> None:
+    send(a, ASK)
+    (asked,) = asks(a)
+    decide(a, asked["id"], False)
+    go_on(a)
+    system = a.spy.calls[-1][0][0].content
+    assert "Answer in the language of the person's latest message" in system

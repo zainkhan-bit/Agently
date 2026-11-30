@@ -191,7 +191,7 @@ Checked 2026-11-29, after Slice 5.4. **The gate passes locally.** It used real G
 
 **Still open**
 
-- Real model behaviour: the approvals check's continued answer came in French although the message was in English.
+- Real model behaviour: the approvals check's continued answer came in French although the message was in English. Fixed on 2026-11-30 (Step 0 fixes): the rule now says the language of the person's latest message, also when excerpts, notes, tool results or earlier answers are in another language. Proven on the mock only (the rule is in every prompt, continuation included); no real call was made for it.
 - A tool that ignores its cancel event leaves a thread behind with no cap (no such tool exists).
 - Duplicate-call control: not built.
 - Everything under "Must fix before any deployment", now including `TOOL_FINGERPRINT_KEY`.
@@ -883,7 +883,7 @@ Checked 2026-11-29, after Slice 5.4. **The gate passes locally.** It used real G
     - Missing tests for the above were added.
   - **P3, fixed:** citations dropped before a pause were not counted, and cards could repeat under another message.
   - **P3, not fixed (recorded):**
-    - Earlier low-risk tool results in the same answer are not given back to the model when it continues; only its text and the paused reply are.
+    - ~~Earlier low-risk tool results in the same answer are not given back to the model when it continues~~: fixed on 2026-11-30 (Step 0 fixes). The paused answer keeps its earlier rounds (calls and results) and the continuation is given them again; they never run again.
     - An approved call still runs if the answer is continued long after the decision.
     - Outside production the fingerprint key is random per process, so a restart between pausing and continuing turns approved calls into `tool_failed`.
     - The buttons use `aria-disabled` and focus is not moved after a decision.
@@ -909,7 +909,17 @@ Checked 2026-11-29, after Slice 5.4. **The gate passes locally.** It used real G
 | 46297299105 | FAIL (backend), frontend PASS | Linux found two real problems, both fixed in `51e1dc1`. The worker swept orphaned knowledge files only after the monotonic clock passed ten minutes, which on a freshly started machine is not at start. The memory-limit test read a tiny file that fits in memory the process already has, so on Linux the 1 MB limit was never reached; it now reads 1.5 MB (below the text limit) and expects `text_too_long` on every system |
 | 46299039780 | PASS (backend and frontend) | Backend: lint, format, 11 batches and the 6 isolation parts, nothing skipped. Frontend: 290 tests, lint, typecheck, build |
 
-- **Review:** one independent Claude reviewer, reading only: no P0 or P1. Applied: run as a local run does (`ENVIRONMENT=development`), and never cancel a run on `main`. Not changed (P3, recorded): actions are pinned by tag, not commit SHA; typecheck runs without the gitignored `next-env.d.ts` (fine today, would break on a CSS module or image import); the guard fails on any skipped test, not only database tests.
+- **Review:** one independent Claude reviewer, reading only: no P0 or P1. Applied: run as a local run does (`ENVIRONMENT=development`), and never cancel a run on `main`. Not changed (P3, recorded): ~~actions are pinned by tag, not commit SHA~~ (fixed 2026-11-30: pinned to full SHAs with the version in a comment); typecheck runs without the gitignored `next-env.d.ts` (fine today, would break on a CSS module or image import); the guard fails on any skipped test, not only database tests.
 - **Known limitations:** `uvloop`, pulled in on Linux by `uvicorn[standard]`, is not pinned in `constraints.txt`, which was made on Windows. CI is a check only: there is still no deployment, backups or monitoring.
 - **Commit / push:** on `main`, pushed; branch `slice-6.4` deleted.
 - **Next smallest task:** the rest of Phase 6 (usage ledger, activity history, observability, security review), and the items under "Must fix before any deployment"
+
+### Step 0 fixes — language, continued answers, pinned actions
+- **Date:** 2026-11-30
+- **What changed:**
+  - The runtime rule says to answer in the language of the person's latest message, also when excerpts, notes, tool results or earlier answers are in another language (the French continuation in the Slice 5.4 real check). The four prompt snapshots changed with it.
+  - An answer that pauses for approval keeps its earlier rounds of the same turn (the calls the model made and their escaped results) in the private `paused` JSON, and the continuation is given them again before the reply that waits. Only that reply's own text goes with its calls. Rows paused before this change still continue (they have no earlier rounds). Earlier calls never run again.
+  - GitHub Actions are pinned to full commit SHAs, with the version in a comment: checkout v4.4.0, setup-python v5.6.0, setup-node v4.4.0.
+- **Tests:** `test_runtime_approvals.py` (earlier rounds given again and not re-run; the language rule in the continued prompt), the prompt snapshots. The earlier-rounds test fails when the rounds are left out (checked by hand).
+- **Assumption:** proven on the mock only; no real Gemini call was made for the language rule.
+- **Review:** no separate reviewer for these three small fixes (the brief asked for one commit); they are covered by the next slice's reviewer, who reads `main`.

@@ -279,7 +279,9 @@ class Run:
         if waiting:
             from app.modules.runtime import approvals  # needs this module
 
-            approvals.pause(self, completion, waiting, results, said, shown, tokens, cited)
+            # The rounds before the reply that waits: its own call is the last message.
+            earlier = messages[len(self.prompt) : -1]
+            approvals.pause(self, completion, waiting, results, said, shown, tokens, cited, earlier)
             return
         whole = Completion(self.before + "".join(said), *tokens)
         if markers is None:

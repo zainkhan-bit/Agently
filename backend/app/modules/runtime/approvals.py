@@ -79,13 +79,19 @@ def pause(
     shown: list[str],
     tokens: tuple[int, int],
     cited: list[Excerpt] | None,
+    earlier: list[Message] | None = None,
 ) -> None:
-    """Keep what the answer needs to go on and ask for each sensitive call. Commits."""
+    """Keep what the answer needs to go on and ask for each sensitive call. Commits.
+
+    ``earlier`` holds the rounds of this answer before the reply that waits: the tool calls the
+    model made and their results, so that the continued answer is given them again."""
     db = run.db
     now = clock.now()
     minutes = get_settings().tool_approval_minutes
     paused = {
         "text": run.before + "".join(said),
+        "reply": reply.text,
+        "earlier": [_message(message) for message in earlier or []],
         "shown": run.before_shown + "".join(shown) if run.excerpts is not None else None,
         "sources": [_excerpt(excerpt) for excerpt in cited] if cited is not None else None,
         "dropped": run._dropped,
@@ -291,7 +297,9 @@ def _resume(
     ).one()
     settings = get_settings()
     registry = get_registry()
-    names = [call["name"] for call in paused["calls"]]
+    earlier = [_from_message(item) for item in paused.get("earlier", [])]
+    calls_before = [call.name for message in earlier for call in message.tool_calls]
+    names = [*calls_before, *(call["name"] for call in paused["calls"])]
     specs = tuple(dict.fromkeys(registry[name] for name in names if name in registry))
     # The same mode as before the pause: with documents (citations) or without.
     cited = paused["shown"] is not None
@@ -306,7 +314,7 @@ def _resume(
         knowledge=knowledge,
         notes=memory.notes_for_prompt(db, context, agent.id),
         tools=specs,
-        tool_calls=len(paused["calls"]),
+        tool_calls=len(names),
     )
     # Running again, with locks given back before any tool runs: a tool may take them itself.
     # What it needs stays until the answer is stored, so that a failure can wait again.
@@ -344,7 +352,9 @@ def _resume(
         run._holds_slot = False  # resume() gives the slot back
         run.close()
         raise
-    run.prompt = [*run.prompt, Message(Role.ASSISTANT, paused["text"], tool_calls=calls), *results]
+    # Rows paused before "reply" was kept hold the whole text there, as the model was given then.
+    reply = Message(Role.ASSISTANT, paused.get("reply", paused["text"]), tool_calls=calls)
+    run.prompt = [*run.prompt, *earlier, reply, *results]
     return run
 
 
@@ -451,6 +461,34 @@ def _status(code: str | None) -> str:
     if code is None:
         return records.SUCCEEDED
     return service._STATUS_OF_CODE.get(code, records.REFUSED)
+
+
+def _message(message: Message) -> dict:
+    """An earlier round, as kept while the answer waits: private, like the rest of it."""
+    return {
+        "role": message.role.value,
+        "content": message.content,
+        "tool_call_id": message.tool_call_id,
+        "calls": [
+            {
+                "id": call.id,
+                "name": call.name,
+                "arguments": call.arguments,
+                "signature": call.signature,
+            }
+            for call in message.tool_calls
+        ],
+    }
+
+
+def _from_message(item: dict) -> Message:
+    calls = tuple(
+        ToolCall(call["id"], call["name"], call["arguments"], call["signature"])
+        for call in item["calls"]
+    )
+    return Message(
+        Role(item["role"]), item["content"], tool_calls=calls, tool_call_id=item["tool_call_id"]
+    )
 
 
 def _excerpt(excerpt: Excerpt) -> dict:
