@@ -11,7 +11,7 @@ import {
   useState,
 } from "react";
 
-import { buttonClass } from "@/components/buttonClass";
+import { buttonClass, dangerButtonClass, linkButtonClass, primaryButtonClass } from "@/components/buttonClass";
 import { ErrorRetry } from "@/components/ErrorRetry";
 import { PageHeading } from "@/components/PageHeading";
 import { AgentMissing } from "@/features/agents/AgentMissing";
@@ -29,6 +29,7 @@ import { usePageRouter } from "@/lib/usePageRouter";
 import { StreamBrokenError, streamEvents, streamMessage } from "./stream";
 import { formatTime } from "./time";
 import type { Approval, ChatMessage, MessagePage, Source } from "./types";
+import { Loading } from "@/components/Skeleton";
 
 const MAX_CHARACTERS = 8_000;
 const textClass = "break-words whitespace-pre-wrap";
@@ -237,7 +238,7 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
   }, []);
 
   if (agentState.kind === "loading" || history.kind === "loading") {
-    return <p role="status">Loading conversation…</p>;
+    return <Loading label="Loading conversation…" />;
   }
   if (agentState.kind === "workspace missing") return <WorkspaceMissing />;
   if (agentState.kind === "missing") return <AgentMissing workspaceId={workspaceId} />;
@@ -578,15 +579,18 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
       : "chat";
 
   return (
-    <div className="flex flex-col gap-6">
-      <Link href={chatsPath(workspaceId, agentId)} className="self-start underline">
+    <div className="mx-auto flex w-full max-w-[42.5rem] flex-col gap-8">
+      <Link
+        href={chatsPath(workspaceId, agentId)}
+        className="self-start text-sm text-muted underline hover:text-fg"
+      >
         All conversations with {agent.name}
       </Link>
-      <PageHeading title={`Chat with ${agent.name}`} className={textClass}>
+      <PageHeading title={`Chat with ${agent.name}`} className={`-mt-4 ${textClass}`}>
         Chat with {agent.name}
       </PageHeading>
       {agent.status !== "active" && (
-        <p role="note" className="font-semibold">
+        <p role="note" className="rounded-md bg-subtle px-3 py-2 text-sm">
           This agent is {agent.status}. It cannot answer until it is{" "}
           {agent.status === "paused" ? "resumed" : "restored and resumed"}.
         </p>
@@ -611,7 +615,7 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
       {messages.length === 0 && !pending ? (
         <p>No messages yet. Write the first one below.</p>
       ) : (
-        <ol aria-label="Conversation" className="flex flex-col gap-4">
+        <ol aria-label="Conversation" className="flex flex-col gap-7">
           {messages.map((message) => (
             <Fragment key={message.id}>
               <MessageItem
@@ -641,13 +645,13 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
                         setRemembering({ sequence: message.sequence, text: event.target.value })
                       }
                     />
-                    <p id="remember-help" className="text-sm">
+                    <p id="remember-help" className="text-sm text-muted">
                       {remembering.text.length} of {memory.max_chars} characters. Only you can see
                       your notes, and the agent keeps them in mind in every conversation.
                     </p>
                     {rememberError && <p role="alert">{rememberError}</p>}
                     <div className="flex gap-2">
-                      <button type="submit" aria-disabled={saving} className={buttonClass}>
+                      <button type="submit" aria-disabled={saving} className={primaryButtonClass}>
                         Save note
                       </button>
                       <button
@@ -666,7 +670,7 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
                   <li className="flex flex-col gap-3">
                     {waitingText && (
                       <div className="flex flex-col gap-1">
-                        <span className="font-semibold">{agent.name} (waiting)</span>
+                        <span className="text-sm font-medium">{agent.name} (waiting)</span>
                         <p className={textClass}>{waitingText}</p>
                       </div>
                     )}
@@ -676,7 +680,7 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
                       <section
                         key={approval.id}
                         aria-labelledby={`approval-${approval.id}`}
-                        className="flex flex-col gap-2 rounded-md border border-current p-3"
+                        className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-4"
                       >
                         <h2 id={`approval-${approval.id}`} className="font-semibold">
                           {agent.name} asks to use {toolLabel(approval.tool_name)}
@@ -686,7 +690,7 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
                         )}
                         {approval.status === "pending" ? (
                           <>
-                            <p className="text-sm">
+                            <p className="text-sm text-muted">
                               Nothing happens unless you approve. This request expires at{" "}
                               {formatTime(approval.expires_at)}.
                             </p>
@@ -695,7 +699,7 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
                                 type="button"
                                 aria-disabled={deciding !== null}
                                 onClick={() => void decide(approval, true)}
-                                className={buttonClass}
+                                className={primaryButtonClass}
                               >
                                 Approve
                               </button>
@@ -733,14 +737,17 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
             </Fragment>
           ))}
           {pending && !pending.stored && (
-            <li className="flex flex-col gap-1">
-              <span className="font-semibold">You</span>
+            <li className="flex flex-col gap-1.5 rounded-xl bg-subtle px-4 py-3">
+              <span className="text-sm font-medium">You</span>
               <p className={textClass}>{pending.content}</p>
             </li>
           )}
           {pending && pending.phase !== "sending" && (
-            <li className="flex flex-col gap-1" aria-busy="true">
-              <span className="font-semibold">{agent.name}</span>
+            <li className="flex flex-col gap-1.5" aria-busy="true">
+              <span className="flex items-center gap-2 text-sm font-medium">
+                <span aria-hidden="true" className="size-2 rounded-full bg-accent" />
+                {agent.name}
+              </span>
               {pending.text && <p className={textClass}>{pending.text}</p>}
               {!pending.text && <p>…</p>}
             </li>
@@ -768,11 +775,11 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
           </button>
         )}
       </div>
-      <form onSubmit={submit} className="flex flex-col gap-2">
-        <p role="note" id="chat-notice" aria-live="polite" className="font-semibold">
+      <form onSubmit={submit} className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-4">
+        <p role="note" id="chat-notice" aria-live="polite" className="text-sm text-muted">
           {disclosure !== null ? noticeText(disclosure, subject) : ""}
         </p>
-        <label htmlFor="chat-message" className="font-medium">
+        <label htmlFor="chat-message" className="text-sm font-medium">
           Message
         </label>
         <textarea
@@ -785,28 +792,30 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
           rows={4}
           disabled={!canSend}
           aria-describedby="chat-notice chat-help"
-          className="w-full rounded-md border border-current px-3 py-2"
+          className="w-full resize-y rounded-md border px-3 py-2"
         />
-        <p id="chat-help" className="text-sm">
-          {waiting.length > 0
-            ? "Approve or deny the agent's request above, or continue the answer, before writing again."
-            : `Enter sends, Shift+Enter starts a new line. At most ${MAX_CHARACTERS.toLocaleString()} characters.`}
-        </p>
-        <button
-          type="submit"
-          disabled={!canSend}
-          aria-disabled={running || draft.trim() === ""}
-          className={buttonClass}
-        >
-          Send
-        </button>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p id="chat-help" className="text-xs text-muted">
+            {waiting.length > 0
+              ? "Approve or deny the agent's request above, or continue the answer, before writing again."
+              : `Enter sends, Shift+Enter starts a new line. At most ${MAX_CHARACTERS.toLocaleString()} characters.`}
+          </p>
+          <button
+            type="submit"
+            disabled={!canSend}
+            aria-disabled={running || draft.trim() === ""}
+            className={primaryButtonClass}
+          >
+            Send
+          </button>
+        </div>
       </form>
-      <section aria-labelledby="delete-heading" className="flex flex-col gap-2">
-        <h2 id="delete-heading" className="font-semibold">
+      <section aria-labelledby="delete-heading" className="flex flex-col gap-3 border-t border-line pt-6">
+        <h2 id="delete-heading" className="text-sm font-medium text-muted">
           Delete conversation
         </h2>
         {fromHere > 0 && (
-          <label className="flex items-center gap-2">
+          <label className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
               checked={deleteNotes}
@@ -820,7 +829,7 @@ export function ChatView({ workspaceId, agentId, conversationId }: Props) {
           type="button"
           aria-disabled={running}
           onClick={() => void remove()}
-          className={buttonClass}
+          className={dangerButtonClass}
         >
           Delete permanently
         </button>
@@ -840,28 +849,31 @@ type MessageProps = {
 function MessageItem({ message, agentName, onRemember, decided = [] }: MessageProps) {
   const mine = message.role === "user";
   return (
-    <li className="flex flex-col gap-1">
-      <span className="font-semibold">
+    <li className={`flex flex-col gap-1.5 ${mine ? "rounded-xl bg-subtle px-4 py-3" : ""}`}>
+      <span className="flex flex-wrap items-center gap-x-2 text-sm font-medium">
+        {!mine && <span aria-hidden="true" className="size-2 rounded-full bg-accent" />}
         {mine ? "You" : agentName}{" "}
-        <span className="text-sm font-normal">
+        <span className="text-xs font-normal text-muted">
           {formatTime(message.created_at)}
           {!mine && message.agent_version !== null && ` · version ${message.agent_version}`}
         </span>
       </span>
       <p className={textClass}>{message.content}</p>
       {!mine && message.sources.length > 0 && (
-        <p className={`text-sm ${textClass}`}>Sources: {sourceLabels(message.sources).join("; ")}</p>
+        <p className={`text-xs text-muted ${textClass}`}>
+          Sources: {sourceLabels(message.sources).join("; ")}
+        </p>
       )}
       {!mine && (message.tools_used?.length ?? 0) > 0 && (
-        <p className="text-sm">Used {message.tools_used!.map(toolLabel).join(", ")}</p>
+        <p className="text-xs text-muted">Used {message.tools_used!.map(toolLabel).join(", ")}</p>
       )}
       {decided.map((approval) => (
-        <p key={approval.id} className="text-sm">
+        <p key={approval.id} className="text-xs text-muted">
           {DECIDED[approval.status]}: {toolLabel(approval.tool_name)}
         </p>
       ))}
       {onRemember && (
-        <button type="button" onClick={onRemember} className="self-start text-sm underline">
+        <button type="button" onClick={onRemember} className={`${linkButtonClass} text-xs`}>
           Remember this
         </button>
       )}
@@ -885,7 +897,7 @@ function ConversationMissing({ workspaceId, agentId }: { workspaceId: string; ag
     <div className="flex flex-col gap-4">
       <PageHeading>Conversation not found</PageHeading>
       <p>It does not exist, was deleted, or is not yours.</p>
-      <Link href={chatsPath(workspaceId, agentId)} className="self-start underline">
+      <Link href={chatsPath(workspaceId, agentId)} className="self-start text-sm text-muted underline hover:text-fg">
         Your conversations with this agent
       </Link>
     </div>

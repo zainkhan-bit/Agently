@@ -10,6 +10,7 @@ import { usePageRouter } from "@/lib/usePageRouter";
 import { DeleteAccount } from "./DeleteAccount";
 import { SignOutButton } from "./SignOutButton";
 import type { User } from "./types";
+import { Loading } from "@/components/Skeleton";
 
 type State =
   | { kind: "loading" }
@@ -36,14 +37,14 @@ export function AccountView() {
     void load();
   }, [load]);
 
-  if (state.kind === "loading") return <p role="status">Checking your session…</p>;
+  if (state.kind === "loading") return <Loading label="Checking your session…" />;
   if (state.kind === "error") {
     return <ErrorRetry message={state.message} onRetry={() => void load()} />;
   }
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-8">
       <PageHeading>Account</PageHeading>
-      <p className="break-words">Signed in as {state.email}</p>
+      <p className="-mt-6 text-sm break-words text-muted">Signed in as {state.email}</p>
       <SignOutButton />
       <DeleteAccount />
     </div>

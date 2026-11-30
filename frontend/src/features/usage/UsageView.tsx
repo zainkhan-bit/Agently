@@ -10,6 +10,12 @@ import { usePageRouter } from "@/lib/usePageRouter";
 
 import { formatCost, formatCount, formatMonth } from "./format";
 import type { AgentUsage, MemberUsage, Totals, Usage } from "./types";
+import {
+  figureClass,
+  figureLabelClass,
+  figuresClass,
+  figureValueClass,
+} from "@/components/surfaces";
 
 type State =
   | { kind: "loading" }
@@ -17,8 +23,7 @@ type State =
   | { kind: "missing" }
   | { kind: "error"; message: string };
 
-const cardClass = "rounded-md border border-current p-4";
-const cellClass = "border-b border-current px-2 py-1 text-left align-top";
+const cellClass = "border-b border-line px-4 py-2.5 text-left align-top";
 const numberClass = `${cellClass} text-right tabular-nums`;
 
 function agentLabel(row: AgentUsage): string {
@@ -48,9 +53,14 @@ function UsageTable<T extends { totals: Totals }>({
 }: TableProps<T>) {
   return (
     // Scrolls on narrow screens: focusable, so that a keyboard can scroll it too.
-    <div className="overflow-x-auto" role="region" aria-label={caption} tabIndex={0}>
+    <div
+      className="overflow-x-auto rounded-xl border border-line bg-surface"
+      role="region"
+      aria-label={caption}
+      tabIndex={0}
+    >
       <table className="w-full border-collapse text-sm">
-        <caption className="mb-2 text-left font-semibold">{caption}</caption>
+        <caption className="px-4 pt-4 pb-2 text-left font-medium">{caption}</caption>
         <thead>
           <tr>
             <th scope="col" className={cellClass}>
@@ -145,31 +155,33 @@ export function UsageView({ id }: { id: string }) {
           max="2099-12"
           value={month ?? usage?.month ?? ""}
           onChange={(event) => setMonth(event.target.value || null)}
-          className="rounded-md border border-current px-2 py-1"
+          className="rounded-md border border-line px-2 py-1"
         />
       </label>
-      <p role="status">{state.kind === "loading" ? "Loading usage…" : ""}</p>
+      <p role="status" className="text-sm text-muted">
+        {state.kind === "loading" ? "Loading usage…" : ""}
+      </p>
       {state.kind === "error" && (
         <ErrorRetry message={state.message} onRetry={() => void load()} />
       )}
       {usage !== null && (
         <>
-          <h2 className="text-xl font-semibold">{formatMonth(usage.month)}</h2>
-          <dl className="grid gap-4 sm:grid-cols-3">
-            <div className={cardClass}>
-              <dt>Model calls</dt>
-              <dd className="text-2xl font-semibold">{formatCount(usage.totals.calls)}</dd>
+          <h2 className="text-lg font-semibold">{formatMonth(usage.month)}</h2>
+          <dl className={`${figuresClass} sm:grid-cols-3`}>
+            <div className={figureClass}>
+              <dt className={figureLabelClass}>Model calls</dt>
+              <dd className={figureValueClass}>{formatCount(usage.totals.calls)}</dd>
             </div>
-            <div className={cardClass}>
-              <dt>Tokens in / out</dt>
-              <dd className="text-2xl font-semibold">
+            <div className={figureClass}>
+              <dt className={figureLabelClass}>Tokens in / out</dt>
+              <dd className={figureValueClass}>
                 {formatCount(usage.totals.input_tokens)} /{" "}
                 {formatCount(usage.totals.output_tokens)}
               </dd>
             </div>
-            <div className={cardClass}>
-              <dt>Estimated cost</dt>
-              <dd className="text-2xl font-semibold">{formatCost(usage.totals.cost_nano_usd)}</dd>
+            <div className={figureClass}>
+              <dt className={figureLabelClass}>Estimated cost</dt>
+              <dd className={figureValueClass}>{formatCost(usage.totals.cost_nano_usd)}</dd>
             </div>
           </dl>
           {usage.totals.unknown_calls > 0 && (
@@ -181,7 +193,9 @@ export function UsageView({ id }: { id: string }) {
             </p>
           )}
           {usage.totals.calls === 0 ? (
-            <p>No model calls in this month.</p>
+            <p className="rounded-xl border border-dashed border-line-strong px-5 py-8 text-center text-muted">
+              No model calls in this month.
+            </p>
           ) : (
             <>
               <UsageTable

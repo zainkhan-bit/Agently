@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 
-import { buttonClass } from "@/components/buttonClass";
+import { buttonClass, dangerButtonClass, primaryButtonClass } from "@/components/buttonClass";
 import { ErrorRetry } from "@/components/ErrorRetry";
 import { PageHeading } from "@/components/PageHeading";
 import { WorkspaceMissing } from "@/features/workspaces/WorkspaceMissing";
@@ -24,6 +24,7 @@ import {
 import { toolLabel } from "./tools";
 import { type Agent, type AgentStatus, STATUS_LABEL } from "./types";
 import { useAgent } from "./useAgent";
+import { Loading } from "@/components/Skeleton";
 
 const STATUS_TEXT: Record<AgentStatus, string> = {
   active: "People can chat with it.",
@@ -53,7 +54,7 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
   const [pending, setPending] = useState(false);
   const inFlight = useRef(false);
 
-  if (state.kind === "loading") return <p role="status">Loading agent…</p>;
+  if (state.kind === "loading") return <Loading label="Loading agent…" />;
   if (state.kind === "workspace missing") return <WorkspaceMissing />;
   if (state.kind === "missing") return <AgentMissing workspaceId={workspaceId} />;
   if (state.kind === "error") return <ErrorRetry message={state.message} onRetry={load} />;
@@ -122,7 +123,7 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
   );
   return (
     <div className="flex flex-col gap-6">
-      <Link href={agentsPath(workspaceId)} className="self-start underline">
+      <Link href={agentsPath(workspaceId)} className="self-start text-sm text-muted underline hover:text-fg">
         All agents
       </Link>
       <PageHeading title={`Agent: ${agent.name}`} className={textClass}>
@@ -134,7 +135,7 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
       <Link
         href={chatsPath(workspaceId, agent.id)}
         onClick={focusContentOnFollow}
-        className={buttonClass}
+        className={primaryButtonClass}
       >
         Chat with this agent
       </Link>
@@ -159,7 +160,7 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
         : notes about you that this agent keeps in mind. Only you see them.
       </p>
       <section aria-labelledby="actions-heading" className="flex flex-col gap-4">
-        <h2 id="actions-heading" className="font-semibold">
+        <h2 id="actions-heading" className="text-lg font-semibold">
           Actions
         </h2>
         <div className="flex flex-wrap gap-2">
@@ -184,7 +185,7 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
         {error?.place === "actions" && <p role="alert">{error.text}</p>}
       </section>
       <section aria-labelledby="configuration-heading" className="flex flex-col gap-4">
-        <h2 id="configuration-heading" className="font-semibold">
+        <h2 id="configuration-heading" className="text-lg font-semibold">
           Configuration
         </h2>
         <p>
@@ -197,22 +198,22 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
             Version history
           </Link>
         </p>
-        <dl className="flex flex-col gap-4">
+        <dl className="divide-y divide-line rounded-xl border border-line bg-surface [&>div]:px-5 [&>div]:py-3.5">
           {(["purpose", "description", "instructions"] as const).map((field) => (
             <div key={field}>
-              <dt className="font-medium capitalize">{field}</dt>
+              <dt className="text-sm text-muted capitalize">{field}</dt>
               <dd className={textClass}>{agent[field] ?? "Not set"}</dd>
             </div>
           ))}
           <div>
-            <dt className="font-medium">Tools</dt>
+            <dt className="text-sm text-muted">Tools</dt>
             <dd>{agent.tools?.length ? agent.tools.map(toolLabel).join(", ") : "None"}</dd>
           </div>
         </dl>
       </section>
       {canDelete && (
-        <section aria-labelledby="delete-heading" className="flex flex-col gap-4">
-          <h2 id="delete-heading" className="font-semibold">
+        <section aria-labelledby="delete-heading" className="flex flex-col gap-4 border-t border-line pt-6">
+          <h2 id="delete-heading" className="text-lg font-semibold">
             Delete agent
           </h2>
           <p>
@@ -220,13 +221,13 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
             everyone&apos;s conversations with it. Conversations are private: you cannot see what
             you would delete. Type the agent name to confirm.
           </p>
-          <label className="flex flex-col gap-1">
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
             Agent name
             <input
               value={typedName}
               onChange={(event) => setTypedName(event.target.value)}
               autoComplete="off"
-              className="rounded-md border border-current px-3 py-2"
+              className="rounded-md border border-line px-3 py-2"
             />
           </label>
           <button
@@ -234,7 +235,7 @@ export function AgentView({ workspaceId, agentId }: { workspaceId: string; agent
             disabled={typedName !== agent.name}
             aria-disabled={pending}
             onClick={() => void remove()}
-            className={buttonClass}
+            className={dangerButtonClass}
           >
             Delete permanently
           </button>

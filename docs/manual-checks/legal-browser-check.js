@@ -7,6 +7,7 @@
 
 const path = require("path");
 const { chromium } = require("playwright");
+const requireMock = require(path.resolve("docs/manual-checks/require-mock.js"));
 const deleteAccounts = require(path.resolve("docs/manual-checks/delete-accounts.js"));
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
@@ -52,6 +53,8 @@ async function main(browser) {
   check("the footer links both documents from the home page", true);
 
   await page.goto(`${BASE}/register`, { waitUntil: "load" }); // the human check never goes network-idle
+  // Fill only once the page is live and the human check has passed: earlier input can be lost.
+  await page.waitForFunction(() => document.querySelector('button[type="submit"]')?.disabled === false);
   check("the signup page has the footer too", await footer.isVisible());
   const box = page.getByLabel(/I am 18 or older/);
   check("signup has the checkbox, unticked", (await box.count()) === 1 && !(await box.isChecked()));
@@ -87,6 +90,7 @@ async function main(browser) {
 }
 
 (async () => {
+  await requireMock();
   const browser = await chromium.launch();
   try {
     await main(browser);

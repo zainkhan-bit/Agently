@@ -6,6 +6,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from app.core import database
+from app.core.config import get_settings
 from app.modules.operations import service as operations
 
 logger = logging.getLogger(__name__)
@@ -14,8 +15,15 @@ router = APIRouter(prefix="/health", tags=["health"])
 
 @router.get("")
 def liveness() -> dict[str, str]:
-    """The process is up. Does not touch dependencies."""
-    return {"status": "ok"}
+    """The process is up. Does not touch dependencies.
+
+    Outside production it also names the model provider, so that the browser checks can refuse
+    to run against a real one (docs/manual-checks/require-mock.js). Production says nothing more.
+    """
+    settings = get_settings()
+    if settings.is_production:
+        return {"status": "ok"}
+    return {"status": "ok", "provider": settings.model_provider or "none"}
 
 
 @router.get("/ready")

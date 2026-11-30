@@ -14,6 +14,7 @@ import { AgentForm } from "./AgentForm";
 import { agentPath, agentsPath, describePath } from "./paths";
 import type { Agent } from "./types";
 import { useBuilder } from "./useBuilder";
+import { Loading } from "@/components/Skeleton";
 
 const EMPTY = {
   name: "",
@@ -30,7 +31,7 @@ export function NewAgent({ workspaceId }: { workspaceId: string }) {
   const { state, load } = useWorkspace(workspaceId);
   const { builder } = useBuilder(workspaceId);
 
-  if (state.kind === "loading") return <p role="status">Loading…</p>;
+  if (state.kind === "loading") return <Loading label="Loading…" />;
   if (state.kind === "missing") return <WorkspaceMissing />;
   if (state.kind === "error") {
     return <ErrorRetry message={state.message} onRetry={() => void load()} />;

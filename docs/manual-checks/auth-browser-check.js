@@ -14,6 +14,7 @@
 
 const path = require("path");
 const { chromium } = require("playwright");
+const requireMock = require(path.resolve("docs/manual-checks/require-mock.js"));
 const deleteAccounts = require(path.resolve("docs/manual-checks/delete-accounts.js"));
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
@@ -33,6 +34,10 @@ async function submit(page, path, button) {
   // Signup's human check keeps a request open, so never network-idle; its button stays disabled
   // until the page is hydrated and the check has passed, and the click waits for that.
   await page.goto(`${BASE}${path}`, { waitUntil: path === "/register" ? "load" : "networkidle" });
+  if (path === "/register") {
+    // Fill only once the page is live and the human check has passed: earlier input can be lost.
+    await page.waitForFunction(() => document.querySelector('button[type="submit"]')?.disabled === false);
+  }
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   if (path === "/register") await page.getByLabel(/I am 18 or older/).check();
@@ -146,6 +151,7 @@ async function main(browser) {
 }
 
 (async () => {
+  await requireMock();
   const browser = await chromium.launch();
   try {
     await main(browser);

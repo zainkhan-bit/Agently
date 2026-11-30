@@ -8,6 +8,7 @@
 
 const path = require("path");
 const { chromium } = require("playwright");
+const requireMock = require(path.resolve("docs/manual-checks/require-mock.js"));
 const deleteAccounts = require(path.resolve("docs/manual-checks/delete-accounts.js"));
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
@@ -45,6 +46,8 @@ async function main(browser) {
   const page = await context.newPage();
   const email = `browser-check-activity-${run}@example.com`;
   await page.goto(`${BASE}/register`, { waitUntil: "load" }); // the human check never goes network-idle
+  // Fill only once the page is live and the human check has passed: earlier input can be lost.
+  await page.waitForFunction(() => document.querySelector('button[type="submit"]')?.disabled === false);
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   registered.push(email);
@@ -67,6 +70,8 @@ async function main(browser) {
     })
   ).json();
   const chats = `${api}/agents/${agent.id}/conversations`;
+  // Sending needs the notice the person saw (who receives what they type), as the chat page sends.
+  const { disclosure } = await (await context.request.get(`${api}/agent-builder`)).json();
   const chat = await (await context.request.post(chats, { headers })).json();
   const secret = `Private words ${run}`;
   const messages = [
@@ -74,7 +79,7 @@ async function main(browser) {
     ...Array.from({ length: 26 }, (_, n) => `Message ${n}`),
   ];
   for (const content of messages) {
-    const sent = await context.request.post(`${chats}/${chat.id}/messages`, {
+    const sent = await context.request.post(`${chats}/${chat.id}/messages?disclosure=${encodeURIComponent(disclosure)}`, {
       headers,
       data: { request_id: crypto.randomUUID(), content },
     });
@@ -103,6 +108,7 @@ async function main(browser) {
 }
 
 (async () => {
+  await requireMock();
   const browser = await chromium.launch();
   try {
     await main(browser);

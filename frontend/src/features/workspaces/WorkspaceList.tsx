@@ -3,13 +3,14 @@
 import Link from "next/link";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
-import { buttonClass } from "@/components/buttonClass";
+import { primaryButtonClass } from "@/components/buttonClass";
 import { ErrorRetry } from "@/components/ErrorRetry";
 import { PageHeading } from "@/components/PageHeading";
 import { ApiError, apiFetch, apiPost, errorMessage, fieldErrors } from "@/lib/api";
 import { usePageRouter } from "@/lib/usePageRouter";
 
 import type { Workspace } from "./types";
+import { Loading } from "@/components/Skeleton";
 
 type State =
   | { kind: "loading" }
@@ -59,7 +60,7 @@ export function WorkspaceList() {
     }
   }
 
-  if (state.kind === "loading") return <p role="status">Loading workspaces…</p>;
+  if (state.kind === "loading") return <Loading label="Loading workspaces…" />;
   if (state.kind === "error") {
     return <ErrorRetry message={state.message} onRetry={() => void load()} />;
   }
@@ -70,9 +71,9 @@ export function WorkspaceList() {
       {empty ? (
         <p>You have no workspaces yet. Create your first workspace.</p>
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
           {state.workspaces.map((workspace) => (
-            <li key={workspace.id} className="break-words">
+            <li key={workspace.id} className="px-5 py-3.5 break-words">
               <Link href={`/workspaces/${workspace.id}`} className="underline">
                 {workspace.name}
               </Link>{" "}
@@ -82,14 +83,14 @@ export function WorkspaceList() {
         </ul>
       )}
       <form onSubmit={create} noValidate className="flex flex-col gap-4">
-        <label className="flex flex-col gap-1">
+        <label className="flex flex-col gap-1.5 text-sm font-medium">
           New workspace name
           <input
             name="name"
             autoComplete="off"
             aria-invalid={Boolean(nameError)}
             aria-describedby={nameError ? "name-error" : undefined}
-            className="rounded-md border border-current px-3 py-2"
+            className="rounded-md border border-line px-3 py-2"
           />
         </label>
         {nameError && (
@@ -97,7 +98,7 @@ export function WorkspaceList() {
             {nameError}
           </p>
         )}
-        <button type="submit" disabled={pending} className={buttonClass}>
+        <button type="submit" disabled={pending} className={primaryButtonClass}>
           {pending ? "Creating…" : "Create workspace"}
         </button>
       </form>

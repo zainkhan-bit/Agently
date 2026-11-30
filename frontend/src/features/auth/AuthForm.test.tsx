@@ -87,7 +87,7 @@ describe("AuthForm", () => {
     submit("Create account", { accept: false });
     expect(await screen.findByRole("alert")).toHaveTextContent("18 or older");
     expect(screen.getByRole("checkbox")).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getByRole("checkbox")).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("checkbox")).toHaveFocus());
     expect(screen.getByRole("checkbox")).toHaveAttribute("aria-required", "true");
     expect(fetchMock).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("checkbox"));

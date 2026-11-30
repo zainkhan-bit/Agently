@@ -2,7 +2,7 @@
 
 import { type FormEvent, useId, useState } from "react";
 
-import { buttonClass } from "@/components/buttonClass";
+import { dangerButtonClass } from "@/components/buttonClass";
 import { ApiError, apiSend, errorMessage } from "@/lib/api";
 import { clearUnsaved } from "@/lib/unsavedChanges";
 import { usePageRouter } from "@/lib/usePageRouter";
@@ -37,8 +37,8 @@ export function DeleteAccount() {
   }
 
   return (
-    <section aria-labelledby="delete-account" className="flex flex-col gap-3 border-t pt-4">
-      <h2 id="delete-account" className="text-xl font-semibold">
+    <section aria-labelledby="delete-account" className="flex flex-col gap-3 border-t border-line pt-6">
+      <h2 id="delete-account" className="text-lg font-semibold">
         Delete your account
       </h2>
       <p>This cannot be undone. Deleting your account permanently deletes:</p>
@@ -52,7 +52,7 @@ export function DeleteAccount() {
         with those workspaces.
       </p>
       <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3">
-        <label htmlFor={passwordId} className="flex flex-col gap-1">
+        <label htmlFor={passwordId} className="flex flex-col gap-1.5 text-sm font-medium">
           Your password
           <input
             id={passwordId}
@@ -60,10 +60,10 @@ export function DeleteAccount() {
             autoComplete="current-password"
             value={password}
             onChange={(event) => setPassword(event.target.value)}
-            className="rounded-md border border-current px-2 py-1"
+            className="rounded-md border border-line px-2 py-1"
           />
         </label>
-        <label htmlFor={confirmId} className="flex flex-col gap-1">
+        <label htmlFor={confirmId} className="flex flex-col gap-1.5 text-sm font-medium">
           Type &quot;{CONFIRM}&quot; to confirm
           <input
             id={confirmId}
@@ -71,11 +71,11 @@ export function DeleteAccount() {
             autoComplete="off"
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
-            className="rounded-md border border-current px-2 py-1"
+            className="rounded-md border border-line px-2 py-1"
           />
         </label>
         {error && <p role="alert">{error}</p>}
-        <button type="submit" className={buttonClass} disabled={!ready || busy}>
+        <button type="submit" className={dangerButtonClass} disabled={!ready || busy}>
           {busy ? "Deleting…" : "Delete my account for good"}
         </button>
       </form>

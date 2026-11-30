@@ -17,6 +17,7 @@ import { agentPath, versionPath, versionsPath } from "./paths";
 import { SavedBy } from "./SavedBy";
 import type { Agent, Version } from "./types";
 import { useAgent } from "./useAgent";
+import { Loading } from "@/components/Skeleton";
 
 type State =
   | { kind: "loading" }
@@ -67,14 +68,14 @@ export function VersionView({ workspaceId, agentId, versionId }: Props) {
   if (agentState.kind === "error") return <ErrorRetry message={agentState.message} onRetry={retry} />;
   if (state.kind === "error") return <ErrorRetry message={state.message} onRetry={retry} />;
   if (agentState.kind === "loading" || state.kind === "loading") {
-    return <p role="status">Loading version…</p>;
+    return <Loading label="Loading version…" />;
   }
   if (state.kind === "missing") {
     return (
       <div className="flex flex-col gap-4">
         <PageHeading title="Version not found">Version not found</PageHeading>
         <p>This agent has no such version.</p>
-        <Link href={history} onClick={focusContentOnFollow} className="self-start underline">
+        <Link href={history} onClick={focusContentOnFollow} className="self-start text-sm text-muted underline hover:text-fg">
           Version history
         </Link>
       </div>
@@ -134,7 +135,7 @@ export function VersionView({ workspaceId, agentId, versionId }: Props) {
 
   return (
     <div className="flex flex-col gap-6">
-      <Link href={history} onClick={focusContentOnFollow} className="self-start underline">
+      <Link href={history} onClick={focusContentOnFollow} className="self-start text-sm text-muted underline hover:text-fg">
         Version history
       </Link>
       <PageHeading title={`Version ${version.number}: ${agent.name}`} className={textClass}>
@@ -145,24 +146,24 @@ export function VersionView({ workspaceId, agentId, versionId }: Props) {
         {version.restored_from !== null && <p>Restored from version {version.restored_from}.</p>}
       </div>
       <section aria-labelledby="configuration-heading" className="flex flex-col gap-4">
-        <h2 id="configuration-heading" className="font-semibold">
+        <h2 id="configuration-heading" className="text-lg font-semibold">
           Configuration
         </h2>
-        <dl className="flex flex-col gap-4">
+        <dl className="divide-y divide-line rounded-xl border border-line bg-surface [&>div]:px-5 [&>div]:py-3.5">
           {(["name", "purpose", "description", "instructions"] as const).map((field) => (
             <div key={field}>
-              <dt className="font-medium capitalize">{field}</dt>
+              <dt className="text-sm text-muted capitalize">{field}</dt>
               <dd className={textClass}>{version[field] ?? "Not set"}</dd>
             </div>
           ))}
           <div>
-            <dt className="font-medium">Answers from general knowledge</dt>
+            <dt className="text-sm text-muted">Answers from general knowledge</dt>
             <dd>{version.general_answers ? "Yes" : "No"}</dd>
           </div>
         </dl>
       </section>
       <section aria-labelledby="rollback-heading" className="flex flex-col gap-4">
-        <h2 id="rollback-heading" className="font-semibold">
+        <h2 id="rollback-heading" className="text-lg font-semibold">
           Roll back
         </h2>
         {version.number === agent.version ? (

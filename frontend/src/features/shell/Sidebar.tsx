@@ -37,10 +37,10 @@ export function Sidebar({ user, workspaces, routeId, pathname, onNavigate }: Pro
   }
 
   return (
-    <div className="flex flex-col gap-6 px-4 pb-4">
+    <div className="flex flex-1 flex-col gap-6 px-3 pb-4">
       <WorkspaceSwitcher active={active} workspaces={workspaces} onNavigate={onNavigate} />
       <nav aria-label="Main">
-        <ul className="flex flex-col">
+        <ul className="flex flex-col gap-0.5">
           {links.map(({ href, label }) => {
             const isPage = pathname === href;
             // The pages of one agent belong to My Agents.
@@ -52,8 +52,10 @@ export function Sidebar({ user, workspaces, routeId, pathname, onNavigate }: Pro
                   href={href}
                   onClick={onNavigate}
                   aria-current={isPage ? "page" : isCurrent ? "true" : undefined}
-                  className={`block border-l-4 px-3 py-2 ${
-                    isCurrent ? "border-current font-semibold" : "border-transparent"
+                  className={`block rounded-md px-3 py-1.5 text-sm ${
+                    isCurrent
+                      ? "bg-accent-soft font-medium text-accent-ink"
+                      : "text-muted hover:bg-surface hover:text-fg"
                   }`}
                 >
                   {label}
@@ -63,8 +65,8 @@ export function Sidebar({ user, workspaces, routeId, pathname, onNavigate }: Pro
           })}
         </ul>
       </nav>
-      <div className="flex flex-col gap-2">
-        <p className="text-sm break-words">{user.email}</p>
+      <div className="mt-auto flex flex-col gap-2 border-t border-line px-3 pt-4">
+        <p className="text-xs break-all text-muted">{user.email}</p>
         <SignOutButton />
       </div>
     </div>

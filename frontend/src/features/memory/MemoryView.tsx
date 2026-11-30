@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 
-import { buttonClass } from "@/components/buttonClass";
+import { buttonClass, dangerButtonClass, primaryButtonClass } from "@/components/buttonClass";
 import { ErrorRetry } from "@/components/ErrorRetry";
 import { PageHeading } from "@/components/PageHeading";
 import { AgentMissing } from "@/features/agents/AgentMissing";
@@ -17,6 +17,7 @@ import { ApiError, apiFetch, apiSend, errorMessage } from "@/lib/api";
 import { usePageRouter } from "@/lib/usePageRouter";
 
 import type { Memory, Note } from "./types";
+import { Loading } from "@/components/Skeleton";
 
 const textClass = "break-words whitespace-pre-wrap";
 const CONFIRM_WORD = "delete";
@@ -147,7 +148,7 @@ export function MemoryView({ workspaceId, agentId }: Props) {
     );
   }
 
-  if (agentState.kind === "loading") return <p role="status">Loading…</p>;
+  if (agentState.kind === "loading") return <Loading label="Loading…" />;
   if (agentState.kind === "workspace missing") return <WorkspaceMissing />;
   if (agentState.kind === "missing") return <AgentMissing workspaceId={workspaceId} />;
   if (agentState.kind === "error") {
@@ -158,7 +159,7 @@ export function MemoryView({ workspaceId, agentId }: Props) {
 
   return (
     <div className="flex flex-col gap-6">
-      <Link href={agentPath(workspaceId, agentId)} className="self-start underline">
+      <Link href={agentPath(workspaceId, agentId)} className="self-start text-sm text-muted underline hover:text-fg">
         Back to {agent.name}
       </Link>
       <PageHeading title={`Memory for ${agent.name}`} className={textClass}>
@@ -170,7 +171,7 @@ export function MemoryView({ workspaceId, agentId }: Props) {
         workspace can, owners included.
       </p>
       {notice && (
-        <p role="note" id="memory-notice" className="font-semibold">
+        <p role="note" id="memory-notice" className="rounded-md border border-line bg-subtle px-3 py-2 text-sm">
           {notice}
         </p>
       )}
@@ -233,7 +234,7 @@ function Ready(props: ReadyProps) {
   return (
     <>
       <section aria-labelledby="switch-heading" className="flex flex-col gap-2">
-        <h2 id="switch-heading" className="font-semibold">
+        <h2 id="switch-heading" className="text-lg font-semibold">
           Memory is {memory.enabled ? "on" : "off"}
         </h2>
         <p>
@@ -252,7 +253,7 @@ function Ready(props: ReadyProps) {
       </section>
 
       <form onSubmit={props.onAdd} className="flex flex-col gap-2" aria-labelledby="add-heading">
-        <h2 id="add-heading" className="font-semibold">
+        <h2 id="add-heading" className="text-lg font-semibold">
           Add a note
         </h2>
         <label htmlFor="memory-note">Note</label>
@@ -265,7 +266,7 @@ function Ready(props: ReadyProps) {
           aria-describedby={`memory-count${props.notice ? " memory-notice" : ""}`}
           onChange={(event) => props.setDraft(event.target.value)}
         />
-        <p id="memory-count" className="text-sm">
+        <p id="memory-count" className="text-sm text-muted">
           {props.draft.length} of {memory.max_chars} characters · {memory.notes.length} of{" "}
           {memory.max_notes} notes
           {full && ". Delete a note to add another."}
@@ -275,14 +276,14 @@ function Ready(props: ReadyProps) {
           type="submit"
           aria-disabled={!canAdd || busy}
           disabled={!canAdd}
-          className={buttonClass}
+          className={primaryButtonClass}
         >
           Save note
         </button>
       </form>
 
       <section aria-labelledby="notes-heading" className="flex flex-col gap-4">
-        <h2 id="notes-heading" className="font-semibold">
+        <h2 id="notes-heading" className="text-lg font-semibold">
           Your notes
         </h2>
         {memory.notes.length === 0 && (
@@ -292,9 +293,9 @@ function Ready(props: ReadyProps) {
           </p>
         )}
         {memory.notes.length > 0 && (
-          <ul className="flex flex-col gap-4">
+          <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
             {memory.notes.map((note, index) => (
-              <li key={note.id} className="flex flex-col gap-1">
+              <li key={note.id} className="flex flex-col gap-2 px-5 py-4">
                 {editing?.id === note.id ? (
                   <form onSubmit={props.onSaveEdit} className="flex flex-col gap-2">
                     <label htmlFor={`edit-${note.id}`}>Edit note {index + 1}</label>
@@ -326,7 +327,7 @@ function Ready(props: ReadyProps) {
                 ) : (
                   <>
                     <span className={textClass}>{note.text}</span>
-                    <span className="text-sm">
+                    <span className="text-sm text-muted">
                       Saved {formatTime(note.created_at)}
                       {note.from_conversation && (
                         <>
@@ -358,7 +359,7 @@ function Ready(props: ReadyProps) {
                         type="button"
                         onClick={() => props.onRemove(note)}
                         aria-label={`Delete note ${index + 1}`}
-                        className={buttonClass}
+                        className={dangerButtonClass}
                       >
                         Delete
                       </button>
@@ -377,7 +378,7 @@ function Ready(props: ReadyProps) {
           className="flex flex-col gap-2"
           aria-labelledby="delete-all-heading"
         >
-          <h2 id="delete-all-heading" className="font-semibold">
+          <h2 id="delete-all-heading" className="text-lg font-semibold">
             Delete all notes
           </h2>
           <label htmlFor="delete-all-confirm">
@@ -393,7 +394,7 @@ function Ready(props: ReadyProps) {
           <button
             type="submit"
             disabled={props.typed !== CONFIRM_WORD || busy}
-            className={`self-start ${buttonClass}`}
+            className={dangerButtonClass}
           >
             Delete all notes
           </button>

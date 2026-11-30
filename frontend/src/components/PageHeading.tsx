@@ -21,7 +21,7 @@ export function PageHeading({ children, title, className = "" }: Props) {
     if (title) document.title = `${title} | ${brand.name}`;
   }, [title]);
   return (
-    <h1 ref={heading} tabIndex={-1} className={`text-2xl font-bold ${className}`}>
+    <h1 ref={heading} tabIndex={-1} className={`text-2xl font-semibold tracking-tight outline-none ${className}`}>
       {children}
     </h1>
   );

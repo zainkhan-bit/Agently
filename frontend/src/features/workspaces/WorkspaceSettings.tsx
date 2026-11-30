@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { buttonClass } from "@/components/buttonClass";
+import { dangerButtonClass } from "@/components/buttonClass";
 import { ErrorRetry } from "@/components/ErrorRetry";
 import { PageHeading } from "@/components/PageHeading";
 import { ApiError, apiFetch, errorMessage } from "@/lib/api";
@@ -10,6 +10,7 @@ import { usePageRouter } from "@/lib/usePageRouter";
 
 import { useWorkspace } from "./useWorkspace";
 import { WorkspaceMissing } from "./WorkspaceMissing";
+import { Loading } from "@/components/Skeleton";
 
 export function WorkspaceSettings({ id }: { id: string }) {
   const router = usePageRouter();
@@ -35,7 +36,7 @@ export function WorkspaceSettings({ id }: { id: string }) {
     }
   }
 
-  if (state.kind === "loading") return <p role="status">Loading settings…</p>;
+  if (state.kind === "loading") return <Loading label="Loading settings…" />;
   if (state.kind === "missing") return <WorkspaceMissing />;
   if (state.kind === "error") {
     return <ErrorRetry message={state.message} onRetry={() => void load()} />;
@@ -44,33 +45,35 @@ export function WorkspaceSettings({ id }: { id: string }) {
   return (
     <div className="flex flex-col gap-6">
       <PageHeading title={`Settings: ${workspace.name}`}>Workspace settings</PageHeading>
-      <p className="break-words whitespace-pre-wrap">{workspace.name}</p>
-      <p>Your role: {workspace.role}</p>
-      <section aria-labelledby="members-heading">
-        <h2 id="members-heading" className="font-semibold">
+      <div className="-mt-3 flex flex-col text-sm text-muted">
+        <p className="break-words whitespace-pre-wrap">{workspace.name}</p>
+        <p>Your role: {workspace.role}</p>
+      </div>
+      <section aria-labelledby="members-heading" className="flex flex-col gap-3">
+        <h2 id="members-heading" className="text-lg font-semibold">
           Members
         </h2>
-        <ul>
+        <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
           {members.map((member) => (
-            <li key={member.user_id} className="break-words">
+            <li key={member.user_id} className="px-5 py-3 break-words">
               {member.email} ({member.role})
             </li>
           ))}
         </ul>
       </section>
       {workspace.role === "owner" && (
-        <section aria-labelledby="delete-heading" className="flex flex-col gap-4">
-          <h2 id="delete-heading" className="font-semibold">
+        <section aria-labelledby="delete-heading" className="flex flex-col gap-4 border-t border-line pt-6">
+          <h2 id="delete-heading" className="text-lg font-semibold">
             Delete workspace
           </h2>
           <p>This permanently deletes the workspace, all its agents, everyone&apos;s private conversations with them, which you cannot see, and everyone&apos;s access to it. Accounts are kept. Type the workspace name to confirm.</p>
-          <label className="flex flex-col gap-1">
+          <label className="flex flex-col gap-1.5 text-sm font-medium">
             Workspace name
             <input
               value={typedName}
               onChange={(event) => setTypedName(event.target.value)}
               autoComplete="off"
-              className="rounded-md border border-current px-3 py-2"
+              className="rounded-md border border-line px-3 py-2"
             />
           </label>
           {deleteError && <p role="alert">{deleteError}</p>}
@@ -78,7 +81,7 @@ export function WorkspaceSettings({ id }: { id: string }) {
             type="button"
             disabled={pending || typedName !== workspace.name}
             onClick={() => void remove()}
-            className={buttonClass}
+            className={dangerButtonClass}
           >
             Delete permanently
           </button>

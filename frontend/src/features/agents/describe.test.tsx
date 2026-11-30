@@ -190,7 +190,7 @@ describe("answers", () => {
 describe("draft", () => {
   it("fills the form, saves nothing, and takes focus", async () => {
     await openWithDraft();
-    expect(screen.getByRole("heading", { name: "Review the draft" })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Review the draft" })).toHaveFocus());
     expect(screen.getByText(/Nothing is saved yet/)).toBeInTheDocument();
     expect(screen.getByText(/Sample draft, made without AI/)).toBeInTheDocument();
     expect(screen.getByLabelText(/^Name/)).toHaveValue("Order helper");

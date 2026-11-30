@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
-import { buttonClass } from "@/components/buttonClass";
+import { primaryButtonClass } from "@/components/buttonClass";
 import { ApiError, fieldErrors } from "@/lib/api";
 import { useUnsavedChanges } from "@/lib/unsavedChanges";
 
@@ -119,7 +119,7 @@ export function AgentForm(props: Props) {
   }
 
   return (
-    <form ref={form} onSubmit={submit} noValidate className="flex flex-col gap-4">
+    <form ref={form} onSubmit={submit} noValidate className="flex flex-col gap-6">
       {FIELDS.map(({ field, label, maximum, rows, required }) => {
         const id = `agent-${field}`;
         const counted = field === "instructions";
@@ -137,19 +137,25 @@ export function AgentForm(props: Props) {
           "aria-required": required,
           "aria-invalid": Boolean(errors[field]) || tooLong,
           "aria-describedby": described.join(" ") || undefined,
-          className: "rounded-md border border-current px-3 py-2",
+          className: "rounded-md border border-line px-3 py-2",
           onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
             setValues({ ...values, [field]: event.target.value }),
         };
         return (
-          <div key={field} className="flex flex-col gap-1">
-            <label htmlFor={id}>
-              {label} {required ? "(required)" : "(optional)"}
+          <div key={field} className="flex flex-col gap-1.5">
+            <label htmlFor={id} className="text-sm font-medium">
+              {label}{" "}
+              <span className="font-normal text-muted">
+                {required ? "(required)" : "(optional)"}
+              </span>
             </label>
             {rows === 1 ? <input {...shared} /> : <textarea {...shared} rows={rows} />}
             {counted && (
               <>
-                <p id={`${id}-count`} className={tooLong ? "font-semibold" : undefined}>
+                <p
+                  id={`${id}-count`}
+                  className={`self-end text-xs tabular-nums ${tooLong ? "font-semibold text-danger" : "text-muted"}`}
+                >
                   {number(length)} / {number(maximum)}
                 </p>
                 {/* Announced once when crossing the limit, not on every key. */}
@@ -159,15 +165,15 @@ export function AgentForm(props: Props) {
               </>
             )}
             {errors[field] && (
-              <p id={`${id}-error`} role="alert">
+              <p id={`${id}-error`} role="alert" className="text-sm text-danger">
                 {errors[field]}
               </p>
             )}
           </div>
         );
       })}
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-col gap-1.5 rounded-xl border border-line bg-surface px-5 py-4">
+        <div className="flex items-center gap-2.5">
           <input
             id="agent-general_answers"
             type="checkbox"
@@ -176,20 +182,20 @@ export function AgentForm(props: Props) {
             aria-describedby="agent-general_answers-help"
             onChange={(event) => setValues({ ...values, general_answers: event.target.checked })}
           />
-          <label htmlFor="agent-general_answers">
+          <label htmlFor="agent-general_answers" className="font-medium">
             Answer from general knowledge when the documents don&apos;t cover it
           </label>
         </div>
-        <p id="agent-general_answers-help">
+        <p id="agent-general_answers-help" className="text-sm text-muted">
           Off: when the agent&apos;s documents don&apos;t answer a question, it says it couldn&apos;t
           find that in the knowledge base. On: it answers anyway and says the answer is not from
           the documents. Agents without documents are not affected.
         </p>
       </div>
       {props.workspaceId !== undefined && (
-        <fieldset className="flex flex-col gap-2" aria-describedby="agent-tools-help">
-          <legend className="font-medium">Tools</legend>
-          <p id="agent-tools-help">
+        <fieldset className="flex flex-col gap-3" aria-describedby="agent-tools-help">
+          <legend className="mb-1 text-lg font-semibold">Tools</legend>
+          <p id="agent-tools-help" className="text-sm text-muted">
             The agent may use the tools you turn on here when they help with an answer. The
             server checks every use, and the chat shows which tools an answer used.
           </p>
@@ -209,8 +215,11 @@ export function AgentForm(props: Props) {
               const listed = new Set(toolList.tools.map(({ name }) => name));
               const chosen = (values.tools ?? []).filter((name) => listed.has(name));
               return (
-                <div key={tool.name} className="flex flex-col gap-1">
-                  <div className="flex items-center gap-2">
+                <div
+                  key={tool.name}
+                  className="flex flex-col gap-1 rounded-xl border border-line bg-surface px-5 py-4"
+                >
+                  <div className="flex items-center gap-2.5">
                     <input
                       id={id}
                       type="checkbox"
@@ -226,9 +235,11 @@ export function AgentForm(props: Props) {
                         })
                       }
                     />
-                    <label htmlFor={id}>{toolLabel(tool.name)}</label>
+                    <label htmlFor={id} className="font-medium">
+                      {toolLabel(tool.name)}
+                    </label>
                   </div>
-                  <p id={`${id}-help`} className="text-sm">
+                  <p id={`${id}-help`} className="text-sm text-muted">
                     {tool.description}
                     {tool.risk === "sensitive" && " Each use waits for your approval."}
                   </p>
@@ -252,10 +263,10 @@ export function AgentForm(props: Props) {
         </div>
       )}
       <div className="flex flex-wrap items-center gap-4">
-        <button type="submit" aria-disabled={pending || locked} className={buttonClass}>
+        <button type="submit" aria-disabled={pending || locked} className={primaryButtonClass}>
           {pending ? "Saving…" : submitLabel}
         </button>
-        <Link href={cancelHref} className="underline">
+        <Link href={cancelHref} className="text-sm text-muted underline hover:text-fg">
           Cancel
         </Link>
       </div>

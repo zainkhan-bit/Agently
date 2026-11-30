@@ -1,3 +1,5 @@
+import { Loading as Skeleton } from "@/components/Skeleton";
+
 export default function Loading() {
-  return <p role="status">Loading…</p>;
+  return <Skeleton label="Loading…" />;
 }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 
-import { buttonClass } from "@/components/buttonClass";
+import { buttonClass, primaryButtonClass } from "@/components/buttonClass";
 import { ErrorRetry } from "@/components/ErrorRetry";
 import { PageHeading } from "@/components/PageHeading";
 import { useWorkspace } from "@/features/workspaces/useWorkspace";
@@ -17,6 +17,7 @@ import { type Disclosure, noticeText } from "./disclosure";
 import { agentPath, agentsPath, builderPath } from "./paths";
 import type { Agent } from "./types";
 import { useBuilder } from "./useBuilder";
+import { Loading } from "@/components/Skeleton";
 
 /** The server's limits. It enforces them too. */
 const ANSWER_MAX = 1_000;
@@ -68,7 +69,7 @@ export function DescribeAgent({ workspaceId }: { workspaceId: string }) {
   if (state.kind === "error") {
     return <ErrorRetry message={state.message} onRetry={() => void load()} />;
   }
-  if (state.kind === "loading" || builder === "loading") return <p role="status">Loading…</p>;
+  if (state.kind === "loading" || builder === "loading") return <Loading label="Loading…" />;
   if (builder === "unknown") {
     return (
       <ErrorRetry
@@ -201,7 +202,7 @@ function Builder({
         className="flex flex-col gap-4"
       >
         {/* Always in the page, so that a new notice is announced. */}
-        <p role="note" aria-live="polite" id="answers-notice" className="font-semibold">
+        <p role="note" aria-live="polite" id="answers-notice" className="rounded-md border border-line bg-subtle px-3 py-2 text-sm">
           {closed ? "" : noticeText(disclosure)}
         </p>
         {closed && (
@@ -236,7 +237,7 @@ function Builder({
                 aria-required={required}
                 aria-invalid={Boolean(errors[field])}
                 aria-describedby={errors[field] ? `answers-notice ${id}-error` : "answers-notice"}
-                className="rounded-md border border-current px-3 py-2"
+                className="rounded-md border border-line px-3 py-2"
                 onChange={(event) => setAnswers({ ...answers, [field]: event.target.value })}
               />
               {errors[field] && (
@@ -268,7 +269,7 @@ function Builder({
           </div>
         )}
         <p role="status">{pending ? "Generating a draft. This can take a moment." : ""}</p>
-        <button type="submit" aria-disabled={pending || saving || closed} className={buttonClass}>
+        <button type="submit" aria-disabled={pending || saving || closed} className={primaryButtonClass}>
           {pending ? "Generating…" : draft ? "Generate a new draft" : "Generate draft"}
         </button>
       </form>

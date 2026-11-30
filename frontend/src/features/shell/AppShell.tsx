@@ -107,7 +107,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   if (state.kind !== "ready") {
     return (
-      <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center px-4 py-16">
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-5 py-16">
         {state.kind === "loading" ? (
           <p role="status">Loading…</p>
         ) : (
@@ -123,16 +123,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
+    <div className="flex-1 lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
       <a
         href="#content"
-        className="bg-background sr-only underline focus:not-sr-only focus:absolute focus:z-10 focus:p-2"
+        className="sr-only rounded-md bg-surface underline focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-10 focus:p-2"
       >
         Skip to content
       </a>
-      <header className="border-current max-lg:border-b lg:border-r" onKeyDown={onKeyDown}>
-        <div className="flex items-center justify-between gap-4 p-4">
-          <Link href="/" className="text-lg font-bold">
+      <header
+        className="border-line bg-subtle max-lg:border-b lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col lg:overflow-y-auto lg:border-r"
+        onKeyDown={onKeyDown}
+      >
+        <div className="flex items-center justify-between gap-4 px-5 py-4">
+          <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
+            <span aria-hidden="true" className="size-2.5 rounded-[3px] bg-accent" />
             {brand.name}
           </Link>
           <button
@@ -146,7 +150,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             Menu
           </button>
         </div>
-        <div id="sidebar" className={menuOpen ? undefined : "max-lg:hidden"}>
+        <div id="sidebar" className={`lg:flex lg:flex-1 lg:flex-col ${menuOpen ? "" : "max-lg:hidden"}`}>
           <Sidebar
             user={state.user}
             workspaces={state.workspaces}
@@ -160,7 +164,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         id="content"
         ref={main}
         tabIndex={-1}
-        className="mx-auto w-full max-w-3xl min-w-0 px-4 py-8 outline-none"
+        className="mx-auto w-full max-w-3xl min-w-0 px-5 py-8 outline-none lg:px-10 lg:py-12"
       >
         {/* Another account never sees pages loaded for the previous one. */}
         <Fragment key={state.user.id}>{children}</Fragment>

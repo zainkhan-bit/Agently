@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { buttonClass } from "@/components/buttonClass";
+import { buttonClass, primaryButtonClass } from "@/components/buttonClass";
 import { ErrorRetry } from "@/components/ErrorRetry";
 import { PageHeading } from "@/components/PageHeading";
 import { WorkspaceMissing } from "@/features/workspaces/WorkspaceMissing";
@@ -12,6 +12,7 @@ import { usePageRouter } from "@/lib/usePageRouter";
 
 import { agentPath, agentsPath } from "./paths";
 import { type AgentPage, type AgentSummary, STATUS_LABEL } from "./types";
+import { Loading } from "@/components/Skeleton";
 
 type State =
   | { kind: "loading" }
@@ -54,7 +55,7 @@ export function AgentList({ workspaceId, archived }: { workspaceId: string; arch
     void load();
   }, [load]);
 
-  if (state.kind === "loading") return <p role="status">Loading agents…</p>;
+  if (state.kind === "loading") return <Loading label="Loading agents…" />;
   if (state.kind === "missing") return <WorkspaceMissing />;
   if (state.kind === "error") {
     return <ErrorRetry message={state.message} onRetry={() => void load()} />;
@@ -95,14 +96,16 @@ export function AgentList({ workspaceId, archived }: { workspaceId: string; arch
   ];
   return (
     <div className="flex flex-col gap-6">
-      <PageHeading title={archived ? "Archived agents" : "My Agents"}>
-        {archived ? "Archived agents" : "My Agents"}
-      </PageHeading>
-      <Link href={`${path}/new`} className={buttonClass}>
-        New agent
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <PageHeading title={archived ? "Archived agents" : "My Agents"}>
+          {archived ? "Archived agents" : "My Agents"}
+        </PageHeading>
+        <Link href={`${path}/new`} className={primaryButtonClass}>
+          New agent
+        </Link>
+      </div>
       <nav aria-label="Agent views">
-        <ul className="flex gap-4">
+        <ul className="flex gap-5 border-b border-line text-sm">
           {views.map(({ label, href, isCurrent }) => (
             <li key={label}>
               <Link
@@ -113,7 +116,11 @@ export function AgentList({ workspaceId, archived }: { workspaceId: string; arch
                   // The list is replaced: without this, focus would be lost with the link.
                   document.getElementById("content")?.focus();
                 }}
-                className={isCurrent ? "border-b-4 border-current font-semibold" : "underline"}
+                className={`-mb-px block border-b-2 pb-2 ${
+                  isCurrent
+                    ? "border-accent font-medium text-fg"
+                    : "border-transparent text-muted hover:text-fg"
+                }`}
               >
                 {label}
               </Link>
@@ -122,23 +129,28 @@ export function AgentList({ workspaceId, archived }: { workspaceId: string; arch
         </ul>
       </nav>
       {agents.length === 0 ? (
-        <p>
-          {archived
-            ? "No archived agents."
-            : "No current agents in this workspace. Use New agent to create one."}
-        </p>
+        <div className="rounded-xl border border-dashed border-line-strong px-5 py-10 text-center">
+          <p className="font-medium">{archived ? "No archived agents." : "No agents yet."}</p>
+          {!archived && (
+            <p className="mt-1 text-sm text-muted">
+              No current agents in this workspace. Use New agent to create one.
+            </p>
+          )}
+        </div>
       ) : (
-        <ul className="flex flex-col gap-4">
+        <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
           {agents.map((agent) => (
-            <li key={agent.id} className="rounded-md border border-current p-4 break-words">
-              <Link
-                href={agentPath(workspaceId, agent.id)}
-                className="font-semibold whitespace-pre-wrap underline"
-              >
-                {agent.name}
-              </Link>
-              <p>Status: {STATUS_LABEL[agent.status]}</p>
-              {agent.purpose && <p className="whitespace-pre-wrap">{agent.purpose}</p>}
+            <li key={agent.id} className="flex flex-col gap-1 px-5 py-4 break-words">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                <Link
+                  href={agentPath(workspaceId, agent.id)}
+                  className="min-w-0 font-medium whitespace-pre-wrap [overflow-wrap:anywhere] hover:underline"
+                >
+                  {agent.name}
+                </Link>
+                <p className="text-xs text-muted">Status: {STATUS_LABEL[agent.status]}</p>
+              </div>
+              {agent.purpose && <p className="text-sm whitespace-pre-wrap text-muted">{agent.purpose}</p>}
             </li>
           ))}
         </ul>

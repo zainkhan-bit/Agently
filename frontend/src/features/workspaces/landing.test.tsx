@@ -23,6 +23,34 @@ beforeEach(() => {
     "/api/workspaces": () => Response.json([one, two]),
     "/api/workspaces/w2": () => Response.json(two),
     "/api/workspaces/w2/agents?limit=1": () => Response.json({ items: [], total: 3 }),
+    "/api/workspaces/w2/usage": () =>
+      Response.json({
+        month: "2026-11",
+        scope: "own",
+        totals: { calls: 4, input_tokens: 1, output_tokens: 1, cost_nano_usd: 300_000, unknown_calls: 0 },
+        by_agent: [],
+        by_member: null,
+      }),
+    "/api/workspaces/w2/activity": () =>
+      Response.json({
+        items: [
+          {
+            id: "r1",
+            agent_id: "a1",
+            agent_name: "Garden helper",
+            agent_version: 1,
+            status: "succeeded",
+            error_code: null,
+            started_at: "2026-11-30T10:00:00Z",
+            finished_at: "2026-11-30T10:00:02Z",
+            duration_ms: 2000,
+            tools_used: [],
+            model_calls: 1,
+            cost_nano_usd: 100,
+          },
+        ],
+        next_before: null,
+      }),
     "/api/workspaces/w2/members": () =>
       Response.json([
         { user_id: "u1", email: "a@example.com", role: "member" },
@@ -92,15 +120,33 @@ describe("OpenDashboard", () => {
 });
 
 describe("DashboardView", () => {
-  it("shows this workspace's real values and a link to its agents", async () => {
+  it("gives a calm overview of this workspace", async () => {
     render(<DashboardView id="w2" />);
     expect(screen.getByRole("status")).toHaveTextContent("Loading dashboard…");
     expect(await screen.findByRole("heading", { level: 1, name: "Two" })).toBeInTheDocument();
-    expect(screen.getByText("Your role").nextSibling).toHaveTextContent("member");
     expect(screen.getByText("Members").nextSibling).toHaveTextContent("2");
-    expect(await screen.findByText("3 current agents, archived not counted.")).toBeInTheDocument();
+    expect(screen.getByText("Members").nextSibling).toHaveTextContent("Your role: member");
+    await waitFor(() =>
+      expect(screen.getByText("Agents").nextSibling).toHaveTextContent("3 current agents"),
+    );
+    await waitFor(() =>
+      expect(screen.getByText("Model calls").nextSibling).toHaveTextContent("4"),
+    );
+    expect(screen.getByText("Model calls").nextSibling).toHaveTextContent("this month, yours only");
+    expect(screen.getByText("Estimated cost").nextSibling).toHaveTextContent("$0.0003");
+    expect(screen.getByText("Estimated cost").nextSibling).toHaveTextContent("this month, yours only");
+    const recent = await screen.findByRole("link", { name: "Garden helper" });
+    expect(recent).toHaveAttribute("href", "/workspaces/w2/agents/a1/conversations");
+    expect(screen.getByText("Answered")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "New agent" })).toHaveAttribute(
+      "href",
+      "/workspaces/w2/agents/new",
+    );
+    expect(screen.getByRole("link", { name: "All activity" })).toHaveAttribute(
+      "href",
+      "/workspaces/w2/activity",
+    );
     expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.getByRole("link")).toHaveAttribute("href", "/workspaces/w2/agents");
   });
 
   it("stays usable when only the number of agents fails to load", async () => {
@@ -110,7 +156,30 @@ describe("DashboardView", () => {
     expect(screen.getByText("Members").nextSibling).toHaveTextContent("2");
     routes["/api/workspaces/w2/agents?limit=1"] = () => Response.json({ items: [], total: 1 });
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("1 current agent, archived not counted.")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByText("Agents").nextSibling).toHaveTextContent("1 current agent"),
+    );
+  });
+
+  it("shows a dash where usage or activity cannot be loaded", async () => {
+    routes["/api/workspaces/w2/usage"] = down;
+    routes["/api/workspaces/w2/activity"] = down;
+    render(<DashboardView id="w2" />);
+    expect(await screen.findByText(/Recent answers could not be loaded/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByText("Model calls").nextSibling).toHaveTextContent("Not available"),
+    );
+    expect(screen.getByText("Members").nextSibling).toHaveTextContent("2");
+  });
+
+  it("says what to do when nothing has been asked yet", async () => {
+    routes["/api/workspaces/w2/activity"] = () => Response.json({ items: [], next_before: null });
+    render(<DashboardView id="w2" />);
+    expect(await screen.findByText("No conversations yet.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "your agents" })).toHaveAttribute(
+      "href",
+      "/workspaces/w2/agents",
+    );
   });
 
   it("shows not found instead of redirecting", async () => {

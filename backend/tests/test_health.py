@@ -31,7 +31,27 @@ def reset_caches():
 def test_liveness_ok(client: TestClient) -> None:
     response = client.get("/api/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json()["status"] == "ok"
+
+
+@pytest.mark.parametrize(
+    ("provider", "named"), [("mock", "mock"), ("gemini", "gemini"), ("", "none")]
+)
+def test_liveness_names_the_provider_outside_production(
+    client, monkeypatch, reset_caches, provider, named
+) -> None:
+    """The browser checks read it and refuse to run unless it says mock."""
+    monkeypatch.setenv("ENVIRONMENT", "development")
+    monkeypatch.setenv("MODEL_PROVIDER", provider)
+    get_settings.cache_clear()
+    assert client.get("/api/health").json() == {"status": "ok", "provider": named}
+
+
+def test_liveness_says_nothing_more_in_production(client, monkeypatch, reset_caches) -> None:
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("MODEL_PROVIDER", "gemini")
+    get_settings.cache_clear()
+    assert client.get("/api/health").json() == {"status": "ok"}
 
 
 def test_readiness_ok_when_database_reachable(client, monkeypatch) -> None:

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { buttonClass } from "@/components/buttonClass";
+import { primaryButtonClass } from "@/components/buttonClass";
 import { ErrorRetry } from "@/components/ErrorRetry";
 import { PageHeading } from "@/components/PageHeading";
 import { AgentMissing } from "@/features/agents/AgentMissing";
@@ -16,6 +16,7 @@ import { usePageRouter } from "@/lib/usePageRouter";
 
 import { formatTime } from "./time";
 import type { Conversation, ConversationPage } from "./types";
+import { Loading } from "@/components/Skeleton";
 
 type List =
   | { kind: "loading" }
@@ -51,7 +52,7 @@ export function ChatList({ workspaceId, agentId }: { workspaceId: string; agentI
     void load();
   }, [load]);
 
-  if (agentState.kind === "loading") return <p role="status">Loading conversations…</p>;
+  if (agentState.kind === "loading") return <Loading label="Loading conversations…" />;
   if (agentState.kind === "workspace missing") return <WorkspaceMissing />;
   if (agentState.kind === "missing") return <AgentMissing workspaceId={workspaceId} />;
   if (agentState.kind === "error") {
@@ -81,7 +82,7 @@ export function ChatList({ workspaceId, agentId }: { workspaceId: string; agentI
 
   return (
     <div className="flex flex-col gap-6">
-      <Link href={agentPath(workspaceId, agentId)} className="self-start underline">
+      <Link href={agentPath(workspaceId, agentId)} className="self-start text-sm text-muted underline hover:text-fg">
         Back to {agent.name}
       </Link>
       <PageHeading title={`Conversations with ${agent.name}`} className={textClass}>
@@ -93,7 +94,7 @@ export function ChatList({ workspaceId, agentId }: { workspaceId: string; agentI
           type="button"
           aria-disabled={pending}
           onClick={() => void startConversation()}
-          className={buttonClass}
+          className={primaryButtonClass}
         >
           New conversation
         </button>
@@ -110,9 +111,9 @@ export function ChatList({ workspaceId, agentId }: { workspaceId: string; agentI
       ) : list.items.length === 0 ? (
         <p>No conversations yet.</p>
       ) : (
-        <ul aria-label="Your conversations" className="flex flex-col gap-2">
+        <ul aria-label="Your conversations" className="divide-y divide-line rounded-xl border border-line bg-surface">
           {list.items.map((conversation) => (
-            <li key={conversation.id}>
+            <li key={conversation.id} className="px-5 py-3.5">
               <Link
                 href={chatPath(workspaceId, agentId, conversation.id)}
                 onClick={focusContentOnFollow}

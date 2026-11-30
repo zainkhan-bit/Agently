@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
-import { buttonClass } from "@/components/buttonClass";
+import { buttonClass, dangerButtonClass, primaryButtonClass } from "@/components/buttonClass";
 import { ErrorRetry } from "@/components/ErrorRetry";
 import { PageHeading } from "@/components/PageHeading";
 import { AgentMissing } from "@/features/agents/AgentMissing";
@@ -17,6 +17,7 @@ import { ApiError, apiFetch, errorMessage } from "@/lib/api";
 import { usePageRouter } from "@/lib/usePageRouter";
 
 import { type KnowledgeSource, SOURCES_PAGE, type SourcePage, STATUS_LABEL } from "./types";
+import { Loading } from "@/components/Skeleton";
 
 const POLL_MS = 3_000;
 const textClass = "break-words whitespace-pre-wrap";
@@ -154,7 +155,7 @@ export function KnowledgeView({ workspaceId, agentId }: Props) {
     }
   }
 
-  if (agentState.kind === "loading") return <p role="status">Loading…</p>;
+  if (agentState.kind === "loading") return <Loading label="Loading…" />;
   if (agentState.kind === "workspace missing") return <WorkspaceMissing />;
   if (agentState.kind === "missing") return <AgentMissing workspaceId={workspaceId} />;
   if (agentState.kind === "error") {
@@ -165,7 +166,7 @@ export function KnowledgeView({ workspaceId, agentId }: Props) {
 
   return (
     <div className="flex flex-col gap-6">
-      <Link href={agentPath(workspaceId, agentId)} className="self-start underline">
+      <Link href={agentPath(workspaceId, agentId)} className="self-start text-sm text-muted underline hover:text-fg">
         Back to {agent.name}
       </Link>
       <PageHeading title={`Knowledge of ${agent.name}`} className={textClass}>
@@ -176,11 +177,11 @@ export function KnowledgeView({ workspaceId, agentId }: Props) {
         the workspace can add or delete them. PDF, DOCX, TXT and Markdown, up to 10 MB each.
       </p>
       <form onSubmit={upload} className="flex flex-col gap-2" aria-labelledby="add-heading">
-        <h2 id="add-heading" className="font-semibold">
+        <h2 id="add-heading" className="text-lg font-semibold">
           Add a document
         </h2>
         {notice && (
-          <p role="note" id="knowledge-notice" className="font-semibold">
+          <p role="note" id="knowledge-notice" className="rounded-md border border-line bg-subtle px-3 py-2 text-sm">
             {notice}
           </p>
         )}
@@ -194,7 +195,7 @@ export function KnowledgeView({ workspaceId, agentId }: Props) {
           aria-describedby={notice ? "knowledge-notice" : undefined}
           onChange={(event) => setFile(event.target.files?.[0] ?? null)}
         />
-        <button type="submit" aria-disabled={uploading || disclosure === null} className={buttonClass}>
+        <button type="submit" aria-disabled={uploading || disclosure === null} className={primaryButtonClass}>
           {uploading ? "Uploading…" : "Upload"}
         </button>
         {uploadError && <p role="alert">{uploadError}</p>}
@@ -203,7 +204,7 @@ export function KnowledgeView({ workspaceId, agentId }: Props) {
         {status}
       </p>
       <section aria-labelledby="documents-heading" className="flex flex-col gap-4">
-        <h2 id="documents-heading" className="font-semibold">
+        <h2 id="documents-heading" className="text-lg font-semibold">
           Documents
         </h2>
         {deleteError && <p role="alert">{deleteError}</p>}
@@ -220,15 +221,15 @@ export function KnowledgeView({ workspaceId, agentId }: Props) {
           <p>No documents yet. Add the first one above.</p>
         )}
         {list.kind === "ready" && list.items.length > 0 && (
-          <ul className="flex flex-col gap-4">
+          <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
             {list.items.map((source) => (
-              <li key={source.id} className="flex flex-col gap-1">
+              <li key={source.id} className="flex flex-col gap-1.5 px-5 py-4">
                 <span className={`font-medium ${textClass}`}>{source.name}</span>
-                <span className="text-sm">
+                <span className="text-sm text-muted">
                   {source.kind.toUpperCase()} · {size(source.size_bytes)} · added{" "}
                   {formatTime(source.created_at)}
                 </span>
-                <span>
+                <span className="text-sm">
                   {source.status === "failed" && source.error_message
                     ? `${STATUS_LABEL.failed}: ${source.error_message}`
                     : STATUS_LABEL[source.status]}
@@ -237,7 +238,7 @@ export function KnowledgeView({ workspaceId, agentId }: Props) {
                   type="button"
                   onClick={() => void remove(source)}
                   aria-label={`Delete ${source.name}`}
-                  className={`self-start ${buttonClass}`}
+                  className={`${dangerButtonClass} mt-1 px-2.5 py-1 text-xs`}
                 >
                   Delete
                 </button>

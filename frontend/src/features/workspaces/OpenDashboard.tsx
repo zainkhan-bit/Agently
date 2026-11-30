@@ -9,6 +9,7 @@ import { pickWorkspace } from "@/lib/lastWorkspace";
 import { usePageRouter } from "@/lib/usePageRouter";
 
 import type { Workspace } from "./types";
+import { Loading } from "@/components/Skeleton";
 
 /** Sends the signed-in person to their workspace, or to the create form if they have none. */
 export function OpenDashboard() {
@@ -35,5 +36,5 @@ export function OpenDashboard() {
   }, [open]);
 
   if (error) return <ErrorRetry message={error} onRetry={() => void open()} />;
-  return <p role="status">Opening your dashboard…</p>;
+  return <Loading label="Opening your dashboard…" />;
 }

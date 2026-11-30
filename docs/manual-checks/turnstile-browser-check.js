@@ -12,6 +12,7 @@
 
 const path = require("path");
 const { chromium } = require("playwright");
+const requireMock = require(path.resolve("docs/manual-checks/require-mock.js"));
 const deleteAccounts = require(path.resolve("docs/manual-checks/delete-accounts.js"));
 
 const BASE = process.env.BASE_URL || "http://localhost:3000";
@@ -49,6 +50,8 @@ async function main(browser) {
   });
 
   await page.goto(`${BASE}/register`, { waitUntil: "load" }); // the human check never goes network-idle
+  // Fill only once the page is live and the human check has passed: earlier input can be lost.
+  await page.waitForFunction(() => document.querySelector('button[type="submit"]')?.disabled === false);
   const button = page.getByRole("button", { name: "Create account" });
   check("signup shows the human check", (await page.getByTestId("turnstile").count()) === 1);
   await waitForWidget(page);
@@ -97,6 +100,8 @@ async function main(browser) {
   await page.emulateMedia({ colorScheme: "dark" });
   await context.request.post(`${BASE}/api/auth/logout`, { headers: { Origin: BASE } });
   await page.goto(`${BASE}/register`, { waitUntil: "load" }); // the human check never goes network-idle
+  // Fill only once the page is live and the human check has passed: earlier input can be lost.
+  await page.waitForFunction(() => document.querySelector('button[type="submit"]')?.disabled === false);
   await waitForWidget(page);
   check("the widget loads in dark mode", true);
 
@@ -111,6 +116,7 @@ async function main(browser) {
 }
 
 (async () => {
+  await requireMock();
   const browser = await chromium.launch();
   try {
     await main(browser);

@@ -16,6 +16,7 @@ import { agentPath, versionPath, versionsPath } from "./paths";
 import type { VersionPage, VersionSummary } from "./types";
 import { useAgent } from "./useAgent";
 import { SavedBy } from "./SavedBy";
+import { Loading } from "@/components/Skeleton";
 
 type State =
   | { kind: "loading" }
@@ -67,7 +68,7 @@ export function VersionHistory({ workspaceId, agentId }: { workspaceId: string; 
   if (agentState.kind === "error") return <ErrorRetry message={agentState.message} onRetry={retry} />;
   if (state.kind === "error") return <ErrorRetry message={state.message} onRetry={retry} />;
   if (agentState.kind === "loading" || state.kind === "loading") {
-    return <p role="status">Loading versions…</p>;
+    return <Loading label="Loading versions…" />;
   }
   const { agent } = agentState;
   const { versions, nextBefore } = state;
@@ -111,9 +112,9 @@ export function VersionHistory({ workspaceId, agentId }: { workspaceId: string; 
       >
         Version history of {agent.name}
       </PageHeading>
-      <ol reversed className="flex flex-col gap-4">
+      <ol reversed className="divide-y divide-line rounded-xl border border-line bg-surface">
         {versions.map((version) => (
-          <li key={version.id} className="rounded-md border border-current p-4 break-words">
+          <li key={version.id} className="px-5 py-4 break-words">
             <Link
               href={versionPath(workspaceId, agentId, version.id)}
               onClick={focusContentOnFollow}

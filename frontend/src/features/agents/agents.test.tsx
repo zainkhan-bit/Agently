@@ -310,7 +310,7 @@ describe("AgentView", () => {
     expect(await screen.findByText("Status: Paused.")).toBeInTheDocument();
     expect(sent("POST")).toHaveLength(1);
     expect(screen.getByRole("status")).toHaveTextContent("The agent is now paused");
-    expect(button("Resume")).toHaveFocus();
+    await waitFor(() => expect(button("Resume")).toHaveFocus());
   });
 
   it.each([
@@ -442,7 +442,7 @@ describe("form", () => {
     submit();
     expect(await screen.findByText("Name is required.")).toBeInTheDocument();
     expect(screen.getByText("Instructions are required.")).toBeInTheDocument();
-    expect(screen.getByLabelText(/Name/)).toHaveFocus();
+    await waitFor(() => expect(screen.getByLabelText(/Name/)).toHaveFocus());
     expect(screen.getByLabelText(/Name/)).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByLabelText(/Name/)).toHaveAccessibleDescription("Name is required.");
     expect(sent("POST")).toHaveLength(0);

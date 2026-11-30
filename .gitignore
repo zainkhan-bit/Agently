@@ -60,3 +60,7 @@ AGENT_BUILD_GUIDE.pdf
 
 # Knowledge files uploaded in development (private, never committed)
 backend/var/
+
+# Design review screenshots (docs/design/DESIGN.md): large, regenerated on demand.
+docs/design/before/
+docs/design/after/

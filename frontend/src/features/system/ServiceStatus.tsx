@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { apiFetch } from "@/lib/api";
+import { buttonClass } from "@/components/buttonClass";
 
 type Readiness = {
   status: "ready" | "not_ready";
@@ -50,9 +51,9 @@ export function ServiceStatus() {
     <section
       aria-labelledby="service-status-heading"
       aria-live="polite"
-      className="rounded-xl border border-black/10 p-4 dark:border-white/15"
+      className="rounded-xl border border-line bg-surface p-5"
     >
-      <h2 id="service-status-heading" className="text-sm font-semibold">
+      <h2 id="service-status-heading" className="text-sm font-medium text-muted">
         System status
       </h2>
       {state.kind === "loading" && <p className="mt-2 text-sm">Checking services…</p>}
@@ -71,7 +72,7 @@ export function ServiceStatus() {
           <button
             type="button"
             onClick={() => void check()}
-            className="mt-3 rounded-md border border-current px-3 py-1.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2"
+            className={`${buttonClass} mt-3`}
           >
             Retry
           </button>

@@ -15,8 +15,14 @@ import { ApiError, apiFetch, errorMessage } from "@/lib/api";
 import { usePageRouter } from "@/lib/usePageRouter";
 
 import type { Counts, Run, RunPage, Status } from "./types";
+import {
+  figureClass,
+  figureLabelClass,
+  figuresClass,
+  figureValueClass,
+} from "@/components/surfaces";
 
-const STATUS_LABELS: Record<Status, string> = {
+export const STATUS_LABELS: Record<Status, string> = {
   running: "Running",
   succeeded: "Answered",
   failed: "Failed",
@@ -25,7 +31,6 @@ const STATUS_LABELS: Record<Status, string> = {
   waiting_approval: "Waiting for approval",
 };
 
-const cardClass = "rounded-md border border-current p-4";
 
 type State =
   | { kind: "loading" }
@@ -41,12 +46,12 @@ function duration(ms: number | null): string {
 
 function RunItem({ workspaceId, run }: { workspaceId: string; run: Run }) {
   return (
-    <li className={`${cardClass} flex flex-col gap-1`}>
+    <li className="flex flex-col gap-2 px-5 py-4">
       <p className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="font-semibold break-words">{run.agent_name}</span>
-        <span>{STATUS_LABELS[run.status]}</span>
+        <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{run.agent_name}</span>
+        <span className="text-sm text-muted">{STATUS_LABELS[run.status]}</span>
       </p>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-sm">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-sm [&_dt]:text-muted">
         <dt>Started</dt>
         <dd>{formatTime(run.started_at)}</dd>
         <dt>Duration</dt>
@@ -170,24 +175,26 @@ export function ActivityView({ id }: { id: string }) {
       {state.kind === "error" && <ErrorRetry message={state.message} onRetry={() => void load()} />}
       {state.kind === "ready" && state.counts && (
         <section aria-labelledby="workspace-counts" className="flex flex-col gap-3">
-          <h2 id="workspace-counts" className="text-xl font-semibold">
+          <h2 id="workspace-counts" className="text-lg font-semibold">
             The workspace in {formatMonth(state.counts.month)}
           </h2>
-          <p>Counts only, for owners: nobody&apos;s runs or conversations.</p>
-          <dl className="grid gap-4 sm:grid-cols-4">
-            <div className={cardClass}>
-              <dt>Runs</dt>
-              <dd className="text-2xl font-semibold">{formatCount(state.counts.runs)}</dd>
+          <p className="text-sm text-muted">
+            Counts only, for owners: nobody&apos;s runs or conversations.
+          </p>
+          <dl className={`${figuresClass} sm:grid-cols-2 lg:grid-cols-4`}>
+            <div className={figureClass}>
+              <dt className={figureLabelClass}>Runs</dt>
+              <dd className={figureValueClass}>{formatCount(state.counts.runs)}</dd>
             </div>
-            <div className={cardClass}>
-              <dt>Answered</dt>
-              <dd className="text-2xl font-semibold">
+            <div className={figureClass}>
+              <dt className={figureLabelClass}>Answered</dt>
+              <dd className={figureValueClass}>
                 {formatCount(state.counts.by_status.succeeded)}
               </dd>
             </div>
-            <div className={cardClass}>
-              <dt>Failed, stopped or timed out</dt>
-              <dd className="text-2xl font-semibold">
+            <div className={figureClass}>
+              <dt className={figureLabelClass}>Failed, stopped or timed out</dt>
+              <dd className={figureValueClass}>
                 {formatCount(
                   state.counts.by_status.failed +
                     state.counts.by_status.cancelled +
@@ -195,9 +202,9 @@ export function ActivityView({ id }: { id: string }) {
                 )}
               </dd>
             </div>
-            <div className={cardClass}>
-              <dt>People / agents</dt>
-              <dd className="text-2xl font-semibold">
+            <div className={figureClass}>
+              <dt className={figureLabelClass}>People / agents</dt>
+              <dd className={figureValueClass}>
                 {formatCount(state.counts.people)} / {formatCount(state.counts.agents)}
               </dd>
             </div>
@@ -206,13 +213,15 @@ export function ActivityView({ id }: { id: string }) {
       )}
       {state.kind === "ready" && (
         <section aria-labelledby="own-runs" className="flex flex-col gap-3">
-          <h2 id="own-runs" className="text-xl font-semibold">
+          <h2 id="own-runs" className="text-lg font-semibold">
             Your runs
           </h2>
           {state.runs.length === 0 ? (
-            <p>You have not run an agent in this workspace yet.</p>
+            <p className="rounded-xl border border-dashed border-line-strong px-5 py-8 text-center text-muted">
+              You have not run an agent in this workspace yet.
+            </p>
           ) : (
-            <ul className="flex flex-col gap-3">
+            <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
               {state.runs.map((run) => (
                 <RunItem key={run.id} workspaceId={id} run={run} />
               ))}

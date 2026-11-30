@@ -16,12 +16,13 @@ import { agentPath } from "./paths";
 import { sameTools } from "./tools";
 import type { Agent } from "./types";
 import { useAgent } from "./useAgent";
+import { Loading } from "@/components/Skeleton";
 
 export function EditAgent({ workspaceId, agentId }: { workspaceId: string; agentId: string }) {
   const router = usePageRouter();
   const { state, load } = useAgent(workspaceId, agentId);
 
-  if (state.kind === "loading") return <p role="status">Loading agent…</p>;
+  if (state.kind === "loading") return <Loading label="Loading agent…" />;
   if (state.kind === "workspace missing") return <WorkspaceMissing />;
   if (state.kind === "missing") return <AgentMissing workspaceId={workspaceId} />;
   if (state.kind === "error") return <ErrorRetry message={state.message} onRetry={load} />;
@@ -49,7 +50,7 @@ export function EditAgent({ workspaceId, agentId }: { workspaceId: string; agent
     if (!(error instanceof ApiError) || error.code !== "version_conflict") return null;
     return (
       <>
-        <a href={path} target="_blank" rel="noopener" className="self-start underline">
+        <a href={path} target="_blank" rel="noopener" className="self-start text-sm text-muted underline hover:text-fg">
           Open the latest version (new tab)
         </a>
         <button type="button" onClick={loadLatest} className={buttonClass}>
@@ -70,7 +71,7 @@ export function EditAgent({ workspaceId, agentId }: { workspaceId: string; agent
       {agent.status === "archived" ? (
         <>
           <p>An archived agent cannot be edited. Restore it first.</p>
-          <Link href={path} className="self-start underline">
+          <Link href={path} className="self-start text-sm text-muted underline hover:text-fg">
             Back to the agent
           </Link>
         </>
