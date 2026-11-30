@@ -1,9 +1,11 @@
 # Project Status — Agently
 
-**Current milestone:** Phase 5 in progress: Phase 5 is done: Slices 5.1 (memory), 5.2 (tool registry contract), 5.3 (first tools: calculator and current time, Gemini function calling) and 5.4 (approvals for sensitive tools) (2026-11-29). Retrieval uses PostgreSQL full-text search until pgvector is installed (ADR-0007)
-**Next smallest task:** Phase 6, the remaining slices (usage ledger, activity history, observability, security review). CI (Slice 6.4) runs on every push and pull request to `main`
+**Current milestone:** The MVP is built and its exit gate passes locally (2026-11-30): Phases 0 to 6, including the usage ledger, activity history, observability, CI and the security and release review. Not deployed: see the deployment checklist in the MVP exit gate. Retrieval uses PostgreSQL full-text search until pgvector is installed (ADR-0007)
+**Next smallest task:** the owner's items in the MVP exit gate's deployment checklist (a host, the privacy policy and terms, Gemini paid tier with a cap, backups), then a controlled beta
 
 ## Must fix before any deployment
+
+The full, ordered list is the deployment checklist in the MVP exit gate below. Added in Phase 6: `METRICS_TOKEN` (or leave it unset), the privacy policy and terms (audit 12.1, BLOCKED on the owner), CAPTCHA and email (audit 6.3, X1), a tested restore, monitoring on `/api/health/ready`.
 
 - Run uvicorn with `--no-proxy-headers`, and put an edge proxy that appends to `X-Forwarded-For` in front (see Slice 1.2).
 - Gemini (ADR-0006): the paid tier (production refuses free), a monthly spend cap set in AI Studio first, nobody under 18, and no users in the EEA, UK or Switzerland on the free tier.
@@ -195,6 +197,63 @@ Checked 2026-11-29, after Slice 5.4. **The gate passes locally.** It used real G
 - A tool that ignores its cancel event leaves a thread behind with no cap (no such tool exists).
 - Duplicate-call control: not built.
 - Everything under "Must fix before any deployment", now including `TOOL_FINGERPRINT_KEY`.
+
+## MVP exit gate
+
+Checked 2026-11-30, after Slice 6.5. **Every ROADMAP phase gate passes locally, and CI re-runs the automated part on every push.** The product is ready for a controlled beta only after the deployment checklist below, which needs the owner (a host, legal text, keys). Real model behaviour was checked within each slice's pre-approved number of Gemini calls; everything else is proven against the mock provider.
+
+| Phase | Gate (`docs/ROADMAP.md`) | Result | Proof |
+|---|---|---|---|
+| 0 | App runs reproducibly; docs exist | PASS | `README.md` setup; `docs/` (PRD, architecture, ADRs 0001 to 0008, database design, runbook); CI builds from a clean checkout (`.github/workflows/ci.yml`) |
+| 1 | Secure login, workspace dashboard, isolation tests pass | PASS | Phase 1 exit gate above; now also account deletion (`test_account_deletion.py`, `account-browser-check.js`) and the seven-part isolation matrix |
+| 2 | Agents created, edited, paused; drafts schema-validated | PASS, one real draft | Phase 2 exit gate above |
+| 3 | Real chat with own agent; history persists | PASS, real (4 calls) | Phase 3 exit gate above; `chat-browser-check.js` (48) re-run on 2026-11-30 |
+| 4 | Grounded answers with sources; isolation and deletion tests pass | PASS, real (4 calls) | Phase 4 exit gate above |
+| 5 | Controllable memory; one tool end-to-end; approvals enforced | PASS, real (7 calls) | Phase 5 exit gate above |
+| 6 | Controlled beta is supportable | PASS locally, deployment checklist open | See below |
+
+Phase 6 in detail (`AGENT_BUILD_GUIDE.md`):
+
+| Gate | Result | Proof |
+|---|---|---|
+| Usage visibility | PASS | Slice 6.1: `usage_records`, `GET .../usage`, Usage page; `test_usage_ledger.py`, `test_usage_api.py`, `usage-browser-check.js` (21) |
+| Limits | PASS | Server-wide spending limit, per-person and per-workspace throttles, tool caps (Slices 3.1 to 5.4); refused calls are not recorded as usage |
+| Execution history | PASS | Slice 6.2: `GET .../activity` (own runs, no text), owners' counts; `test_activity_api.py`, `activity-browser-check.js` (19); run ids in the isolation matrix |
+| CI | PASS | Slice 6.4: GitHub Actions on push and pull request to `main`, PostgreSQL service, skip guard, actions pinned to SHAs; the last runs on `main` are green |
+| Security checks | PASS with open items | Slice 6.5: the pre-launch audit adapted to this stack (67 checks: 41 passed, 7 failed of which 4 fixed, 1 can't verify, 18 not applicable; details in the gitignored `AUDIT.md`), pip-audit 0, npm audit 0 after fixes |
+| Documented operational process | PASS | Slice 6.3: `docs/RUNBOOK.md`, JSON logs with request ids, readiness with the worker heartbeat, internal metrics, graceful worker stop |
+| Primary new-user journey end to end | PASS (mock) | `auth-browser-check.js` (22), `chat-browser-check.js` (48), `account-browser-check.js` (25) on 2026-11-30 |
+| Backups and restore documented before real data | PASS (documented), not yet tested | `docs/RUNBOOK.md` "Backups and restore"; a test restore is on the checklist |
+
+**Proven on the mock only (across the MVP)**
+
+- Provider failures of every kind: timeouts, rate limits, refusals, outages, the spending refusal of a follow-up call.
+- Token counts and costs in tests (the mock reports made-up tokens and costs 0); real costs were measured only in the real checks.
+- Tool timeouts, the hourly tool cap, stop during a tool, approval expiry, a continuation that fails and waits again, discarding.
+- The language rule after Step 0 (answer in the latest message's language): no real call was made for it.
+- Earlier tool rounds given to a continued answer (Step 0).
+- General-knowledge answers, PDF page citations and grouped citations with a real model.
+- How far a real model resists prompt injection: prompt rules reduce it; the server's own checks (tool registry, approvals, citation checks) are what is enforced.
+- Usage, activity and metrics of real Gemini calls: built and tested with the mock and a fake metered provider; no real call was made after Slice 6.1.
+
+**Deployment checklist (everything under "Must fix before any deployment", in order)**
+
+1. **Host and proxy.** Choose a host. Run uvicorn with `--no-proxy-headers` behind an edge proxy that appends to `X-Forwarded-For`, and set `TRUSTED_PROXY_HOPS` to match (Slice 1.2). Confirm which header the host sets: until then the client IP source is Suspected (audit 6.1), and all users could share one throttling bucket.
+2. **Production settings.** `ENVIRONMENT=production`; `ALLOWED_ORIGINS` = the real domain(s) only; HTTPS everywhere; production refuses to start with the mock provider, insecure cookies or a missing proxy setting.
+3. **Secrets, from the host's secret store only.** `DATABASE_URL`; `GEMINI_API_KEY`; `TOOL_FINGERPRINT_KEY` (32+ random characters, kept stable; production refuses to start without it, Slice 5.2); `METRICS_TOKEN` (long and random, or unset to switch metrics off).
+4. **Gemini (ADR-0006).** The paid tier (production refuses free); a monthly spending cap set in AI Studio first; review `PROVIDER_SPEND_LIMIT_DAILY` and `_MONTHLY`; nobody under 18; no users in the EEA, UK or Switzerland on the free tier.
+5. **PostgreSQL.** Version 15 or newer (`message_sources` uses `ON DELETE SET NULL (source_id)`, Slice 4.4); `log_error_verbosity = terse` (Slice 3.2 review); not reachable from the internet (audit 4.4); install pgvector and build the embedding retriever (ADR-0007), running migration `0011` in a quiet window.
+6. **Migrations.** `alembic upgrade head` (through `0018`) before starting the new version.
+7. **Worker.** Run `python -m app.worker` under a supervisor that stops it with SIGTERM; `KNOWLEDGE_STORAGE_DIR` outside the repository, on storage that is backed up.
+8. **Backups.** Daily `pg_dump` plus the storage directory, encrypted, on storage the server cannot delete; test a restore before accepting real data (`docs/RUNBOOK.md`).
+9. **Monitoring.** An uptime monitor on `/api/health/ready` (database and `worker`); alerts on 5xx in the JSON logs; the metrics endpoint scraped or read with its token.
+10. **Privacy policy and terms (audit 12.1, High, BLOCKED on the owner).** What is collected, why, Google Gemini as a processor, retention, account deletion, contact; linked at signup and in the footer.
+11. **Bot protection on signup (audit 6.3, Medium, needs the owner).** A CAPTCHA such as Cloudflare Turnstile (an account and keys), or an invite-only beta.
+12. **Email (audit X1, Medium, needs the owner).** An email provider for verification and password reset, or a written manual process for the beta.
+13. **Hardening (Low).** A Content-Security-Policy in report-only mode first (audit X3); constraints and pip-audit on Linux, where `uvloop` is pulled in (audit X2); pause the knowledge-list polling while the tab is hidden (audit 11.1).
+14. **Accounts.** Two-factor authentication on GitHub, Google (AI Studio), the host, the domain registrar and the database provider.
+15. **Accepted or open gaps** (decide before inviting users): no invitations or member screens yet (API only for rename, leave, roles, removal); the Phase 1 auth follow-ups (expired-session cleanup, a cap on sessions, a `__Host-` cookie name, refusing a localhost `ALLOWED_ORIGINS` in production); retrieval by shared words only until pgvector; no hosted error monitoring.
+16. **Clean up.** Delete `AUDIT.md` once the open items are fixed (it lists weaknesses); re-run the audit before every major release and every three months.
 
 ## Slice log
 
@@ -976,7 +1035,7 @@ Checked 2026-11-29, after Slice 5.4. **The gate passes locally.** It used real G
   - `docs/RUNBOOK.md`: the three processes, health and metrics, logs, common failures, rotating the Gemini key, backups and restore. `backend/.env.example` documents `LOG_FORMAT` and `METRICS_TOKEN`. A stray control character in a README command was fixed.
 - **Decisions (owner, autonomous-run brief of 2026-11-30):** structured JSON logs with the request id on every line and no private text; readiness reporting the worker heartbeat; basic metrics at an owner-only or internal endpoint; graceful worker shutdown; a runbook (start and stop, common failures, Gemini key rotation, restore from a backup).
 - **Assumptions (taken without the owner):** "internal" rather than owner-only, because server metrics span every workspace; a shared bearer token until a deployment adds a private network; per-process metrics with no library; no hosted error monitoring (no account exists).
-- **Tests:** `test_observability.py` (29), `test_health.py`, `test_processing.py` (the worker test now stubs the heartbeat, so it never writes to the development database), `test_migrations.py`.
+- **Tests:** `test_observability.py` (24), `test_health.py`, `test_processing.py` (the worker test now stubs the heartbeat, so it never writes to the development database), `test_migrations.py`.
 - **Break one guard:** 12 of 12 caught (scratchpad `guards63.py`).
 - **Live check:** the real uvicorn server and worker against the development database: every line JSON (uvicorn's included), readiness `worker: ok`, metrics 404 without a token. Both processes were stopped by port and command line.
 - **Review:** one independent Claude reviewer, reading only. Fixed: (P1) uvicorn's loggers kept their own handlers, so an unhandled exception's message and traceback still reached the logs; (P2) made-up HTTP methods could grow the metrics without limit; (P2) Ctrl+C or a service stop killed the running extraction, failing a good file; (P2) a busy worker showed as stale and the runbook said to kill it. Fixed P3s: the metrics route answers like an unknown path before any database work and is out of the schema; the unhandled-error line carries the request id; a crash mid-stream counts as an error; a stopped call is not a failure; database clock for heartbeats; a failed beat no longer skips jobs; runbook wording for several processes and for worker lines. Not changed (P3, recorded): another method on the metrics path still gets 405; on Windows a stop is seen within the 2-second idle wait.
@@ -984,4 +1043,26 @@ Checked 2026-11-29, after Slice 5.4. **The gate passes locally.** It used real G
 - **Plan:** `docs/plans/2026-11-30-0600-feat-observability-plan.md`.
 - **Commit / push:** on `main`, pushed; branch `slice-6.3` deleted.
 - **Next smallest task:** Slice 6.5, security and release review, then the MVP exit gate.
+
+### Slice 6.5 — Security and release review
+- **Date:** 2026-11-30
+- **What changed:**
+  - **The pre-launch audit**, adapted to this stack (`.audit/pre-launch-security-audit.pdf` was written for React/FastAPI/MongoDB/Expo apps on Emergent: MongoDB checks applied as PostgreSQL/SQLAlchemy, Emergent Auth, the Universal LLM Key and Expo skipped). 67 checks: 41 passed, 7 failed (4 fixed, 3 open), 1 can't verify (database network access, no deployment), 18 not applicable (payments, mobile, OAuth, webhooks, Supabase). Four more findings outside the checklist. Findings by severity: Critical 1 (fixed), High 2 (1 fixed, 1 open: needs the owner), Medium 4 (2 fixed, 2 open: need the owner), Low 4 (1 fixed, 3 open). Full findings, with masked evidence only, are in `AUDIT.md` (gitignored, never committed).
+  - **Dependencies.** pip-audit over the backend environment: 0 vulnerabilities. npm audit: 2 critical (vitest's `tinypool`), 1 high and 1 moderate (PostCSS inside Next.js), 1 moderate (`@vitest/mocker`), all in the test or build toolchain. Fixed without `--force`: vitest `^4.1.12` (one major version, deliberately; 304 tests pass unchanged) and an npm override `postcss ^8.5.33` (a minor update that avoids Next 16). npm audit now reports 0.
+  - **Account deletion** (High, audit 12.3, the known gap since Slice 1.3). `POST /api/auth/delete-account` with the password and the typed confirmation "delete my account", and a section on the Account page. A wrong password counts as a failed sign-in, and a refusal after the right password does not. It refuses while the person is the last owner of a workspace with other members, and deletes the workspaces they alone belong to, with their files (removed after the commit). Their memberships, conversations and notes go everywhere (ADR-0005 decision 5); agents they made in shared workspaces stay; usage rows stay without the account (decision 3). PRD AUTH-5.
+  - **Owners' actions are logged** (Medium, audit 10.5): role changes, removals, leaving, agent and workspace deletion, account deletion. Ids and roles only.
+  - **Security headers** (Medium, audit 10.1): `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, on pages (`frontend/next.config.ts`) and on every API response, crash responses included (`backend/app/core/security_headers.py`). The browser check showed that Next does not add its headers to proxied `/api` responses. No CSP yet (report-only first, open as Low).
+  - **Deadlocks and serialization failures** in a limited write are reported as busy (503, retry), like a lock timeout, instead of a 500.
+  - `SECURITY.md` (how to report a vulnerability privately, scope); `README.md` points to it and to the runbook; `docs/MASTER_PRD.md` AUTH-5.
+- **Open, recorded:** privacy policy and terms (High, BLOCKED on the owner: legal text); CAPTCHA on signup (Medium, needs a Turnstile account and keys); email verification and password reset (Medium, needs an email provider); CSP (Low); Linux-only packages unpinned and not audited (Low); knowledge polling while the tab is hidden (Low). All in the deployment checklist of the MVP exit gate.
+- **Decisions (owner, autonomous-run brief of 2026-11-30):** run the audit adapted to PostgreSQL/Next.js/Gemini with findings in `AUDIT.md` (gitignored, masked secrets only); run pip-audit and npm audit without forced upgrades; fix every Critical and High, Medium where small, record the rest; then write the MVP exit gate.
+- **Assumptions (taken without the owner):** the vitest major upgrade is not a "forced upgrade" (it was chosen and tested, not `npm audit fix --force`); account deletion counted as High and was built, rather than recorded; a made-up key-shaped string in an old test commit is not a leaked secret (its body is a test value, and it was split in two in 70079c8); headers were added despite the checklist's "report only", because the owner asked for small Medium fixes and the four headers cannot break the app.
+- **Tests:** `test_account_deletion.py` (12), `test_admin_events.py` (2), `test_write_timeouts.py` (deadlock and serialization failure), `test_health.py` (headers on API and crash responses), `AccountView.test.tsx` (2 new).
+- **Break one guard:** 9 of 9 caught (scratchpad `guards65.py`), after fixing a test that did not check a workspace the person alone belonged to, and a guard aimed at the wrong line. The throttle fix was checked by hand: without it, the new test fails.
+- **Browser checks:** `docs/manual-checks/account-browser-check.js` 25 of 25 (headers on a page and on `/api`, wrong password refused with the session kept, deletion signs out and the account cannot sign in, four sizes and dark mode); re-run `auth-browser-check.js` 22 of 22 and `chat-browser-check.js` 48 of 48 (with `MOCK_PROVIDER_SCENARIO=slow`). Servers stopped by port.
+- **Review:** one independent Claude reviewer, reading only. No P0 or P1. Fixed: (P2) a refused deletion with the right password still counted as a failed sign-in, so a few refusals locked the account out of signing in; (P2) deletion can deadlock with a concurrent promotion or a write on another device, which gave a 500 (now busy, and the docstring says so); (P3) crash responses lacked the headers; contradictory header comments; tests for files, a co-owned workspace and refusals. Not changed (P3, recorded): a request already waiting on another device when the account is deleted can end in a 500 (clean rollback; the next request is 401).
+- **Verification:** by hand, judged by exit code: all 60 other backend files one per process, the seven isolation parts one per process, ruff lint and format; frontend lint, typecheck, 304 tests, build, npm audit 0.
+- **Plan:** the brief's Step 4 and `AGENT_BUILD_GUIDE.md` Slice 6.5 (no separate plan file: the audit document is the checklist).
+- **Commit / push:** on `main`, pushed; branch `slice-6.5` deleted.
+- **Next smallest task:** the owner's items in the deployment checklist (MVP exit gate), starting with a host, the privacy policy and terms.
 
