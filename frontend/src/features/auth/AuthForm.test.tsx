@@ -127,6 +127,7 @@ describe("AuthForm", () => {
     render(<AuthForm mode="register" />);
     submit("Create account");
     await screen.findByRole("alert");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Create account" })).toBeEnabled());
     fetchMock.mockResolvedValueOnce(json(201, {}));
     submit("Create account");
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
@@ -145,6 +146,8 @@ describe("AuthForm", () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty("captcha_token");
 
     expect(screen.getByTestId("turnstile")).toBeInTheDocument();
+    // The widget hands over its token after it mounts: wait for it, as a person would.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled());
     fetchMock.mockResolvedValueOnce(json(200, {}));
     submit("Sign in");
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
