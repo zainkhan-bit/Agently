@@ -206,6 +206,7 @@ def test_production_refuses_the_mock(env) -> None:
         SESSION_COOKIE_SECURE="true",
         MODEL_PROVIDER="mock",
         TOOL_FINGERPRINT_KEY="k" * 32,
+        TURNSTILE_SECRET_KEY="0x4AAAAAAA" + "t" * 25,
     )
     with pytest.raises(RuntimeError, match="MODEL_PROVIDER"):
         create_app()
@@ -334,6 +335,7 @@ def test_production_refuses_the_free_tier(gemini_env) -> None:
         "TRUSTED_PROXY_HOPS": "1",
         "SESSION_COOKIE_SECURE": "true",
         "TOOL_FINGERPRINT_KEY": "k" * 32,
+        "TURNSTILE_SECRET_KEY": "0x4AAAAAAA" + "t" * 25,
     }
     gemini_env(**production)
     with pytest.raises(RuntimeError, match="GEMINI_TIER"):
