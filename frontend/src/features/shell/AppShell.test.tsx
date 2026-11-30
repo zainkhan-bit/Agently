@@ -57,6 +57,7 @@ describe("AppShell", () => {
     expect(links()).toEqual([
       ["Dashboard", "/workspaces/w2"],
       ["My Agents", "/workspaces/w2/agents"],
+      ["Activity", "/workspaces/w2/activity"],
       ["Usage", "/workspaces/w2/usage"],
       ["Settings", "/workspaces/w2/settings"],
       ["Account", "/account"],

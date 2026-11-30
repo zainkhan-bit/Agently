@@ -8,6 +8,7 @@ from app.core.logs import configure_logging
 from app.core.origin_guard import OriginGuardMiddleware
 from app.core.request_id import RequestIdMiddleware
 from app.modules import health
+from app.modules.activity import router as activity
 from app.modules.agent_builder import router as agent_builder
 from app.modules.agents import router as agents
 from app.modules.conversations import router as conversations
@@ -53,6 +54,7 @@ def create_app() -> FastAPI:
     app.include_router(tools.router, prefix="/api")
     app.include_router(agent_builder.router, prefix="/api")
     app.include_router(usage.router, prefix="/api")
+    app.include_router(activity.router, prefix="/api")
     return app
 
 

@@ -117,6 +117,9 @@ SHARED = {"workspace_id", "user_id", "agent_id", "version_id", "source_id"}
 PRIVATE_MATRIX = [(verb, path) for verb, path in MATRIX if _parameters(path) - SHARED]
 GET_PATHS = [path for verb, path in MATRIX if verb == "GET"]
 
+# Reads only owners may make: members get 403 (they know the workspace exists).
+OWNER_ONLY_READS = {f"{PREFIX}/{{workspace_id}}/activity/summary"}
+
 # The parts, in the order scripts/run_tests.py runs them. Workspaces also takes the rest.
 PARTS = ("workspaces", "agents", "conversations", "knowledge", "memory", "tools", "usage")
 
@@ -127,7 +130,7 @@ def part_of(path: str) -> str:
         return "memory"
     if "/tools" in path or "/approvals" in path:
         return "tools"
-    if path.endswith("/usage") or path.endswith("/activity"):
+    if path.endswith("/usage") or "/activity" in path:
         return "usage"
     if "/conversations" in path:
         return "conversations"
@@ -720,7 +723,9 @@ def test_nothing_a_teammate_reads_shows_a_private_conversation(tenants, path, ro
     client, own = tenants.teammates[role]
     children = tenants.b_children | own
     response = client.get(_fill(path, tenants.b_workspace, children))
-    assert response.status_code == 200
+    # Owner-only reads refuse members outright; their refusal must not leak either.
+    owner_only = path in OWNER_ONLY_READS and role == "member"
+    assert response.status_code == (403 if owner_only else 200)
     for private in (
         tenants.b_children["conversation_id"],
         "B secret message",
