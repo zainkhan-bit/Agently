@@ -81,7 +81,7 @@ The dev server only uses port 3000. If it stops with `EADDRINUSE`, stop the othe
 
 | Endpoint | Result |
 |---|---|
-| `POST /api/auth/register` | 201 and a session cookie. 409 `registration_failed`, 422, or 429 |
+| `POST /api/auth/register` | 201 and a session cookie. 403 `signup_full` once `MAX_ACCOUNTS` accounts exist, 409 `registration_failed`, 422, or 429 |
 | `POST /api/auth/login` | 200 and a new session cookie. 401 `invalid_credentials`, 422, or 429 |
 | `POST /api/auth/logout` | 204; revokes the session on the server and clears the cookie |
 | `GET /api/auth/me` | The signed-in user, or 401 |

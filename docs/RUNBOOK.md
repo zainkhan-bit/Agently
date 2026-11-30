@@ -83,6 +83,20 @@ Copy the dump and the storage directory to storage the server cannot delete. Dum
 
 Test a restore before accepting real data, and again every few months: an untested backup is not a backup.
 
+## Raising the beta's size (MAX_ACCOUNTS)
+
+`MAX_ACCOUNTS` (default 25) is how many accounts may exist at once. Once it is reached, signup answers 403 `signup_full` ("The beta is full right now…") and logs `signup_full` (no email). Existing accounts keep working, and a deleted account frees its place. `0` closes signup.
+
+To raise it:
+
+1. Check what you can afford first: every account can send messages, so the Gemini spend caps (`PROVIDER_SPEND_LIMIT_DAILY`, `PROVIDER_SPEND_LIMIT_MONTHLY`, and the cap in AI Studio) must cover the larger group.
+2. Count the accounts now: `SELECT count(*) FROM users;`
+3. Set `MAX_ACCOUNTS` to the new size on the API service (on Railway: the backend service's Variables). Only the API reads it; the worker does not.
+4. Restart or redeploy the API service (settings are read at start). Railway redeploys on its own after a variable change.
+5. Check: a new signup from a private window works, then delete that test account from the Account page.
+
+Lowering it never removes anyone: it only stops new signups until the count drops below it.
+
 ## Deleting accounts left by browser checks
 
 `.venv\Scripts\python -m scripts.delete_check_accounts --all` (development database only).

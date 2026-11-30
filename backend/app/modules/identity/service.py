@@ -9,6 +9,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core import clock
+from app.core.config import get_settings
+from app.core.database import limit_write_time
 from app.core.errors import (
     AuthenticationError,
     ConflictError,
@@ -34,6 +36,18 @@ class WrongPasswordError(PermissionDeniedError):
     message = "The password is incorrect. Your account was not deleted."
 
 
+class SignupFullError(PermissionDeniedError):
+    code = "signup_full"
+    message = (
+        "The beta is full right now, so no new accounts can be made. Thank you for your"
+        " interest. Please try again later."
+    )
+
+
+# Held by every registration until it commits, so two cannot both take the last place.
+SIGNUP_LOCK_KEY = 0x4167656E746C7901
+
+
 class RegistrationFailedError(ConflictError):
     code = "registration_failed"
     message = "Could not create an account with these details."
@@ -43,14 +57,27 @@ def _find_user(db: Session, email: str) -> User | None:
     return db.scalar(select(User).where(func.lower(User.email) == func.lower(email)))
 
 
+def _beta_is_full(db: Session) -> bool:
+    return db.scalar(select(func.count()).select_from(User)) >= get_settings().max_accounts
+
+
 def register(db: Session, email: str, password: str, info: RequestInfo) -> tuple[User, str]:
     """Create an account, its personal workspace and first session. Returns user and raw token."""
     if throttle.record_attempt(db, throttle.signup_limits(info.ip)) is None:
         events.log("signup_throttled", info)
         raise RateLimitError()
+    if _beta_is_full(db):  # cheap: a full beta pays no hashing
+        events.log("signup_full", info)
+        raise SignupFullError()
+    password_hash = passwords.hash_password(password)  # slow: before the lock, not under it
+    limit_write_time(db)
+    db.execute(select(func.pg_advisory_xact_lock(SIGNUP_LOCK_KEY)))
+    if _beta_is_full(db):  # again under the lock: this count is the one that decides
+        events.log("signup_full", info)
+        raise SignupFullError()
     if _find_user(db, email) is not None:
         raise RegistrationFailedError()
-    user = User(email=email, password_hash=passwords.hash_password(password))
+    user = User(email=email, password_hash=password_hash)
     db.add(user)
     try:
         db.flush()

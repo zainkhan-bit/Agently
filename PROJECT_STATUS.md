@@ -1066,3 +1066,14 @@ Phase 6 in detail (`AGENT_BUILD_GUIDE.md`):
 - **Commit / push:** on `main`, pushed; branch `slice-6.5` deleted.
 - **Next smallest task:** the owner's items in the deployment checklist (MVP exit gate), starting with a host, the privacy policy and terms.
 
+### Beta B.1 — Signup cap (MAX_ACCOUNTS)
+- **Date:** 2026-11-30
+- **What changed:** `MAX_ACCOUNTS` (default 25; 0 closes signup) caps how many accounts exist at once, for the open public beta (about 20 people). Beyond it, signup answers 403 `signup_full` with "The beta is full right now…", shown on the signup page. The count is taken under a transaction-level advisory lock (`SIGNUP_LOCK_KEY`) that every registration holds until it commits, so parallel signups cannot pass it; a cheap count before hashing spares a full beta the hashing cost, and the count under the lock decides. A full beta answers the same for a taken and a new email. Deleted accounts free their place. Runbook: "Raising the beta's size".
+- **Decisions (owner, beta brief of 2026-11-30):** the cap, its default, a friendly message, counted under a lock.
+- **Assumptions:** 403 (not 409 or 503) for a full beta; a refused signup still counts against the per-IP signup throttle (5 an hour), which limits hammering; seed or check accounts count toward the cap.
+- **Tests:** `test_signup_cap.py` (5: refusal and message, no email enumeration, 0 closes, deletion frees a place, a real two-connection race with one place left: exactly one 201), `AuthForm.test.tsx` (the message is shown).
+- **Break one guard:** 2 of 2 caught (lock removed; `>` instead of `>=`).
+- **Browser check:** none for this change alone (the message uses the existing form alert, covered by the unit test); the signup page is checked in the browser in B.2 and B.3.
+- **Review:** one independent Claude reviewer, reading only: no P0 to P2. Fixed (P3): hashing before learning the beta is full; `MAX_ACCOUNTS` added to `backend/.env.example`. Recorded (P3): refused attempts use the signup throttle; an environment that already has 25+ accounts closes signup when this deploys.
+- **Verification:** by hand, by exit code: `test_signup_cap.py`, `test_auth_api.py`, `test_auth_throttling.py`, `test_account_deletion.py`, `test_workspace_concurrency.py`, ruff; frontend `AuthForm.test.tsx`.
+- **Commit / push:** branch `beta-signup-cap`, merged to `main`.

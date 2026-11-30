@@ -96,6 +96,14 @@ describe("AuthForm", () => {
     expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
   });
 
+  it("tells a new person when the beta is full", async () => {
+    respond(apiError(403, "signup_full", "The beta is full right now, so no new accounts can be made."));
+    render(<AuthForm mode="register" />);
+    submit("Create account");
+    expect(await screen.findByRole("alert")).toHaveTextContent("The beta is full");
+    expect(replace).not.toHaveBeenCalled();
+  });
+
   it("shows a message when the network fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     render(<AuthForm mode="login" />);

@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     login_limit_per_ip: int = Field(default=20, gt=0)
     signup_window_minutes: int = Field(default=60, gt=0)
     signup_limit_per_ip: int = Field(default=5, gt=0)
+    # Accounts that can exist at once (the beta's size). Deleted accounts free a place; 0 closes
+    # signup. Raising it takes a restart (docs/RUNBOOK.md).
+    max_accounts: int = Field(default=25, ge=0)
 
     # Archived agents count. Lowering the limit only blocks new agents.
     agent_limit_per_workspace: int = Field(default=50, gt=0)

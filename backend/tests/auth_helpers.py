@@ -40,6 +40,7 @@ def configure(monkeypatch, tmp_path) -> Iterator[Callable[..., None]]:
         login_limit_per_ip=100,
         signup_window_minutes=60,
         signup_limit_per_ip=100,
+        max_accounts=1000,
         agent_limit_per_workspace=50,
         agent_write_limit=1000,
         conversation_limit_per_agent=200,
