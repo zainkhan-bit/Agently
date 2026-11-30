@@ -36,6 +36,7 @@ PUBLIC_ROUTES = frozenset(
 
 @router.post("/register", status_code=status.HTTP_201_CREATED, response_model=PublicUser)
 def register(body: RegisterRequest, response: Response, db: Db, info: Info) -> User:
+    # accept_terms is checked by the schema: an account never exists without it.
     user, token = service.register(
         db, body.email, body.password.get_secret_value(), info, body.captcha_token
     )

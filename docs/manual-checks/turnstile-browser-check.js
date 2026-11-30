@@ -63,6 +63,7 @@ async function main(browser) {
   check("no sideways scrolling at 375px", !overflow);
 
   registered.push(email);
+  await page.getByLabel(/I am 18 or older/).check();
   await button.click();
   await page.waitForURL(/\/workspaces\/[0-9a-f-]{36}$/);
   check("signup with the check opens the dashboard", true);
@@ -101,7 +102,7 @@ async function main(browser) {
 
   const direct = await context.request.post(`${BASE}/api/auth/register`, {
     headers: { Origin: BASE },
-    data: { email: `nobody-${email}`, password },
+    data: { email: `nobody-${email}`, password, accept_terms: true },
   });
   const body = await direct.json();
   check("signup without a token is refused", direct.status() === 400 && body.error.code === "captcha_required");

@@ -13,7 +13,7 @@ PostgreSQL 16+ (developed on 18), SQLAlchemy 2.x models, Alembic migrations. Mod
 
 | Table | Purpose | Key rules |
 |---|---|---|
-| `users` | Accounts | `email` unique regardless of case (unique index on `lower(email)`); stored as entered, so lookups must compare `lower(email) = lower(:input)`. `password_hash` is Argon2id (ADR-0003); never the raw password. |
+| `users` | Accounts | `email` unique regardless of case (unique index on `lower(email)`); stored as entered, so lookups must compare `lower(email) = lower(:input)`. `password_hash` is Argon2id (ADR-0003); never the raw password. `terms_accepted_at` and `terms_version` record the signup checkbox (18+, outside the EEA/UK/Switzerland, Terms and Privacy Policy; migration 0019); NULL for accounts made before it. |
 | `workspaces` | Tenants | `name` required. |
 | `memberships` | A user's role in a workspace | One per `(user_id, workspace_id)`. `role` is `owner` or `member` (check constraint, so adding a role later is a constraint swap, not an enum migration). A user can belong to many workspaces. |
 | `sessions` | Server-side login sessions (ADR-0003) | Stores only `token_hash`, unique and indexed; never the raw token. `expires_at` required, `revoked_at` nullable (set by logout). |

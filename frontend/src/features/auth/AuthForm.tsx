@@ -25,14 +25,17 @@ const COPY = {
   },
 } as const;
 
-type Errors = { form?: string; email?: string; password?: string };
+type Errors = { form?: string; email?: string; password?: string; terms?: string };
+
+const TERMS_REQUIRED =
+  "Confirm that you are 18 or older, outside the EEA, UK and Switzerland, and accept the Terms and Privacy Policy.";
 
 // The server asks for the human check on login after repeated failures.
 const CAPTCHA_CODES = new Set(["captcha_required", "captcha_failed"]);
 
 function toErrors(error: unknown): Errors {
-  const { email, password } = fieldErrors(error);
-  return email || password ? { email, password } : { form: errorMessage(error) };
+  const { email, password, accept_terms: terms } = fieldErrors(error);
+  return email || password || terms ? { email, password, terms } : { form: errorMessage(error) };
 }
 
 export function AuthForm({ mode }: { mode: "register" | "login" }) {
@@ -46,12 +49,20 @@ export function AuthForm({ mode }: { mode: "register" | "login" }) {
   const [token, setToken] = useState<string | null>(null);
   const [checkKey, setCheckKey] = useState(0);
   const waiting = needsCheck && !token;
+  const termsBox = useRef<HTMLInputElement>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (inFlight.current || waiting) return;
     inFlight.current = true;
     const form = new FormData(event.currentTarget);
+    const accepted = form.get("accept_terms") === "on";
+    if (mode === "register" && !accepted) {
+      setErrors({ terms: TERMS_REQUIRED });
+      termsBox.current?.focus();
+      inFlight.current = false;
+      return;
+    }
     setPending(true);
     setErrors({});
     try {
@@ -59,6 +70,7 @@ export function AuthForm({ mode }: { mode: "register" | "login" }) {
         email: form.get("email"),
         password: form.get("password"),
         ...(needsCheck ? { captcha_token: token } : {}),
+        ...(mode === "register" ? { accept_terms: accepted } : {}),
       });
       router.replace("/dashboard");
     } catch (error) {
@@ -108,6 +120,40 @@ export function AuthForm({ mode }: { mode: "register" | "login" }) {
         <p id="password-error" role="alert">
           {errors.password}
         </p>
+      )}
+      {mode === "register" && (
+        <>
+          <label className="flex items-start gap-2">
+            <input
+              ref={termsBox}
+              name="accept_terms"
+              type="checkbox"
+              className="mt-1"
+              aria-required="true"
+              onChange={(event) => {
+                if (event.target.checked) setErrors((current) => ({ ...current, terms: undefined }));
+              }}
+              aria-invalid={Boolean(errors.terms)}
+              aria-describedby={errors.terms ? "terms-error" : undefined}
+            />
+            <span>
+              I am 18 or older, I am not in the EEA, the UK or Switzerland, and I accept the{" "}
+              <Link href="/terms" target="_blank" className="underline">
+                Terms of Use
+              </Link>{" "}
+              and the{" "}
+              <Link href="/privacy" target="_blank" className="underline">
+                Privacy Policy
+              </Link>
+              .
+            </span>
+          </label>
+          {errors.terms && (
+            <p id="terms-error" role="alert">
+              {errors.terms}
+            </p>
+          )}
+        </>
       )}
       {needsCheck && (
         <>

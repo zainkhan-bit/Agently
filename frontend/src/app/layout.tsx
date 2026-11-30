@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 
 import { brand } from "@/config/brand";
+import { SiteFooter } from "@/features/legal/SiteFooter";
 
 import "./globals.css";
 
@@ -16,7 +17,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">
+        {children}
+        <SiteFooter />
+      </body>
     </html>
   );
 }

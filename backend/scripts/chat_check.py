@@ -100,7 +100,12 @@ def run(base: str) -> None:
         password = f"check {uuid.uuid4()}"
         registered = client.post(
             "/api/auth/register",
-            json={"email": email, "password": password, "captcha_token": "XXXX.DUMMY.TOKEN.XXXX"},
+            json={
+                "email": email,
+                "password": password,
+                "captcha_token": "XXXX.DUMMY.TOKEN.XXXX",
+                "accept_terms": True,
+            },
         )
         check("a throwaway account is registered", registered.status_code == 201)
         workspace = client.get("/api/workspaces").json()[0]["id"]

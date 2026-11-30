@@ -40,9 +40,11 @@ function respond(response: Response) {
   return fetchMock;
 }
 
-function submit(name: string) {
+function submit(name: string, { accept = true } = {}) {
   fireEvent.change(screen.getByLabelText("Email"), { target: { value: "a@example.com" } });
   fireEvent.change(screen.getByLabelText("Password"), { target: { value: "long enough pw" } });
+  const box = screen.queryByRole<HTMLInputElement>("checkbox");
+  if (box && box.checked !== accept) fireEvent.click(box);
   fireEvent.click(screen.getByRole("button", { name }));
 }
 
@@ -73,7 +75,43 @@ describe("AuthForm", () => {
       email: "a@example.com",
       password: "long enough pw",
       captcha_token: "token-0",
+      accept_terms: true,
     });
+  });
+
+  it("needs the box ticked before signing up", async () => {
+    const fetchMock = respond(json(201, {}));
+    render(<AuthForm mode="register" />);
+    expect(screen.getByRole("link", { name: "Terms of Use" })).toHaveAttribute("href", "/terms");
+    expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute("href", "/privacy");
+    submit("Create account", { accept: false });
+    expect(await screen.findByRole("alert")).toHaveTextContent("18 or older");
+    expect(screen.getByRole("checkbox")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("checkbox")).toHaveFocus();
+    expect(screen.getByRole("checkbox")).toHaveAttribute("aria-required", "true");
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("checkbox"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("checkbox"));
+
+    submit("Create account");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
+  });
+
+  it("shows the server's refusal of the box on the box", async () => {
+    respond(
+      apiError(422, "validation_error", "Some fields are invalid.", [
+        { loc: ["body", "accept_terms"], msg: "Accept the Terms and Privacy Policy.", type: "terms_required" },
+      ]),
+    );
+    render(<AuthForm mode="register" />);
+    submit("Create account");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Accept the Terms");
+  });
+
+  it("asks nothing about the terms on sign in", () => {
+    render(<AuthForm mode="login" />);
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
   it("keeps signup closed until the human check passes", () => {
@@ -183,6 +221,7 @@ describe("AuthForm", () => {
     const fetchMock = respond(json(201, {}));
     const { container } = render(<AuthForm mode="register" />);
     const form = container.querySelector("form")!;
+    fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.submit(form);
     fireEvent.submit(form);
     expect(screen.getByRole("button", { name: "Creating account…" })).toBeDisabled();

@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, StrictBool
 from pydantic_core import PydanticCustomError
 
 from app.modules.identity import passwords
@@ -50,9 +50,25 @@ Email = Annotated[str, AfterValidator(_check_email)]
 CaptchaToken = Annotated[str | None, Field(default=None, max_length=2048)]
 
 
+def _check_accepted(value: bool) -> bool:
+    if value is not True:
+        raise PydanticCustomError(
+            "terms_required",
+            "Confirm that you are 18 or older, outside the EEA, UK and Switzerland, and accept"
+            " the Terms and Privacy Policy.",
+        )
+    return value
+
+
+# Strict: only JSON true ticks the box. Checked even when missing (validate_default).
+Accepted = Annotated[StrictBool, AfterValidator(_check_accepted), Field(validate_default=True)]
+
+
 class RegisterRequest(BaseModel):
     email: Email
     password: Annotated[SecretStr, AfterValidator(_check_new_password)]
+    # The signup checkbox: 18 or older, not in the EEA, UK or Switzerland, Terms and Privacy.
+    accept_terms: Accepted = False
     captcha_token: CaptchaToken = None
 
 

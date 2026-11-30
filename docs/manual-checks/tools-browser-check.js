@@ -48,6 +48,7 @@ async function main(browser) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   registered.push(email);
+  await page.getByLabel(/I am 18 or older/).check();
   await page.getByRole("button", { name: "Create account" }).click();
   await page.waitForURL(new RegExp(`/workspaces/${ID}$`));
   const workspace = page.url();

@@ -160,7 +160,7 @@ def advance(monkeypatch) -> Callable[..., None]:
 
 
 def register(client: TestClient, email: str = "a@example.com", password: str = PASSWORD, **kw):
-    body = {"email": email, "password": password, "captcha_token": TEST_TOKEN}
+    body = {"email": email, "password": password, "captcha_token": TEST_TOKEN, "accept_terms": True}
     return client.post("/api/auth/register", json=body, **kw)
 
 

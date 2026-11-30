@@ -20,7 +20,7 @@ PASSED = {"success": True, "action": "signup", "hostname": "localhost"}
 
 
 def register_with(client, token, email="a@example.com"):
-    body = {"email": email, "password": PASSWORD}
+    body = {"email": email, "password": PASSWORD, "accept_terms": True}
     if token is not None:
         body["captcha_token"] = token
     return client.post("/api/auth/register", json=body)

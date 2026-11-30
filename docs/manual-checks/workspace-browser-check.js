@@ -28,6 +28,7 @@ async function signUp(browser, name) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   registered.push(email);
+  await page.getByLabel(/I am 18 or older/).check();
   await page.getByRole("button", { name: "Create account" }).click();
   await page.waitForURL(/\/workspaces\/[0-9a-f-]{36}$/);
   await page.getByText(email).waitFor();

@@ -1,5 +1,16 @@
 import type { NextConfig } from "next";
 
+import { unfilledPlaceholders } from "./src/config/legal";
+
+// The Terms and Privacy Policy are drafts with placeholders until the owner fills them in.
+// Vercel sets VERCEL_ENV=production only for production deployments: previews and local builds go on.
+if (process.env.VERCEL_ENV === "production") {
+  const missing = unfilledPlaceholders();
+  if (missing.length > 0) {
+    throw new Error(`Fill in frontend/src/config/legal.ts before a production deploy: ${missing.join(", ")}`);
+  }
+}
+
 // The browser only talks to the frontend origin; /api/* is proxied to the backend so
 // session cookies stay first-party (ADR-0003). BACKEND_URL is server-side only.
 const backendUrl = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";

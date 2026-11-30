@@ -35,7 +35,16 @@ async function submit(page, path, button) {
   await page.goto(`${BASE}${path}`, { waitUntil: path === "/register" ? "load" : "networkidle" });
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
+  if (path === "/register") await page.getByLabel(/I am 18 or older/).check();
   await page.getByRole("button", { name: button }).click();
+  // A re-run within 15 minutes inherits this machine's failed logins, so sign-in may ask for the
+  // human check (Cloudflare's test widget passes by itself): then send again once it has.
+  const asked = page.getByText("Please confirm you are a person");
+  await Promise.race([page.waitForURL(/\/workspaces\/[0-9a-f-]{36}$/), asked.waitFor()]);
+  if (await asked.isVisible()) {
+    await page.waitForFunction(() => !document.querySelector('button[type="submit"]').disabled);
+    await page.getByRole("button", { name: button }).click();
+  }
   await page.waitForURL(/\/workspaces\/[0-9a-f-]{36}$/);
   await page.getByText(email).waitFor({ state: "attached" });
 }
@@ -128,7 +137,12 @@ async function main(browser) {
     });
     statuses.push(response.status());
   }
-  check("a forged X-Forwarded-For does not dodge the human check", statuses.join() === "401,401,401,400,400,400");
+  // From a fresh start: 401,401,401,400,400,400. A re-run within 15 minutes starts at 400.
+  const firstAsked = statuses.indexOf(400);
+  check(
+    "a forged X-Forwarded-For does not dodge the human check",
+    firstAsked >= 0 && firstAsked <= 3 && statuses.slice(firstAsked).every((status) => status === 400),
+  );
 }
 
 (async () => {

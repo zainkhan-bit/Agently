@@ -67,6 +67,7 @@ async function main(browser) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill(password);
   registered.push(email);
+  await page.getByLabel(/I am 18 or older/).check();
   await page.getByRole("button", { name: "Create account" }).click();
   await heading("Personal workspace").waitFor();
   const first = page.url();
