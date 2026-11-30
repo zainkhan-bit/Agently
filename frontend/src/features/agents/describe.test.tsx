@@ -124,7 +124,7 @@ describe("answers", () => {
     type(/What is the agent for/, "  ");
     generate();
     expect(await screen.findAllByText("Please answer this question.")).toHaveLength(2);
-    expect(screen.getByLabelText(/What is the agent for/)).toHaveFocus();
+    await waitFor(() => expect(screen.getByLabelText(/What is the agent for/)).toHaveFocus());
     expect(posts()).toHaveLength(0);
   });
 
@@ -160,7 +160,7 @@ describe("answers", () => {
     answer();
     generate();
     expect(await screen.findByText("Bad tone.")).toBeInTheDocument();
-    expect(screen.getByLabelText(/tone/)).toHaveFocus();
+    await waitFor(() => expect(screen.getByLabelText(/tone/)).toHaveFocus());
   });
 
   it.each([

@@ -458,7 +458,7 @@ describe("form", () => {
     expect(screen.getByText(/Over the limit/)).toBeInTheDocument();
     submit();
     expect(await screen.findByText(/at most 10,000 characters/)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Instructions/)).toHaveFocus();
+    await waitFor(() => expect(screen.getByLabelText(/Instructions/)).toHaveFocus());
     expect(sent("POST")).toHaveLength(0);
     type(/Instructions/, "😀".repeat(10_000));
     expect(screen.getByText("10,000 / 10,000")).toBeInTheDocument();
@@ -477,7 +477,7 @@ describe("form", () => {
     type(/Instructions/, "Be kind.");
     submit();
     expect(await screen.findByText("Name contains invalid characters.")).toBeInTheDocument();
-    expect(screen.getByLabelText(/Name/)).toHaveFocus();
+    await waitFor(() => expect(screen.getByLabelText(/Name/)).toHaveFocus());
     expect(screen.getByLabelText(/Instructions/)).toHaveValue("Be kind.");
   });
 
