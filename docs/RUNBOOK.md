@@ -71,17 +71,23 @@ PostgreSQL holds everything except uploaded files, which live under `KNOWLEDGE_S
 pg_dump --format=custom --no-owner --file agently-YYYYMMDD.dump "<database url without the +psycopg part>"
 ```
 
-Copy the dump and the storage directory to storage the server cannot delete. Dumps hold private conversations: encrypt them and limit who can read them.
+Copy the dump and the storage directory to storage the server cannot delete (with `KNOWLEDGE_FILE_STORE=database`, as on Railway, uploaded files are in the database and the dump holds them; there is no storage directory to copy). Dumps hold private conversations: encrypt them and limit who can read them.
 
 **Restore** (into an empty database, with the API and worker stopped):
 
 1. Create the database: `createdb agently_restore`.
 2. `pg_restore --no-owner --dbname agently_restore agently-YYYYMMDD.dump`.
-3. Restore the storage directory from the same time.
+3. Restore the storage directory from the same time (only with `KNOWLEDGE_FILE_STORE=disk`).
 4. Point `DATABASE_URL` at the restored database, then run `.venv\Scripts\alembic upgrade head` (a dump from an older version is upgraded; never downgrade production).
 5. Start the API, check `/api/health/ready`, sign in and open a conversation. Then start the worker.
 
 Test a restore before accepting real data, and again every few months: an untested backup is not a backup.
+
+## Where uploaded files live (KNOWLEDGE_FILE_STORE)
+
+- `disk` (default): in `KNOWLEDGE_STORAGE_DIR` on the API's machine. The worker must run on the same machine.
+- `database`: in the `knowledge_files` table. Needed when the worker runs elsewhere, as on Railway, where each service has its own disk. Set it on **both** the API and the worker. Each file costs database space (up to `KNOWLEDGE_STORAGE_LIMIT_PER_WORKSPACE_BYTES` per workspace, 200 MB by default), so keep an eye on the database's size, and lower that limit on a small plan.
+- Switching is safe for files already uploaded: a file is looked for in the other store when it is not in the current one. Files are not moved, and deleting a source still removes its file in either store (on disk, best effort, swept later).
 
 ## Raising the beta's size (MAX_ACCOUNTS)
 

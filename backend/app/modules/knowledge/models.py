@@ -13,6 +13,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -120,3 +121,21 @@ class KnowledgeChunk(UUIDPrimaryKeyMixin, Base):
         Computed("to_tsvector('simple'::regconfig, content)", persisted=True),
         deferred=True,
     )
+
+
+class KnowledgeFile(Base):
+    """A source's bytes, kept in PostgreSQL when KNOWLEDGE_FILE_STORE=database.
+
+    Then the API and a worker on another machine (each Railway service has its own disk) share
+    the files through the database. Deleted with its source, in the same transaction.
+    """
+
+    __tablename__ = "knowledge_files"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["storage_name"], ["knowledge_sources.storage_name"], ondelete="CASCADE"
+        ),
+    )
+
+    storage_name: Mapped[str] = mapped_column(String(32), primary_key=True)
+    content: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)

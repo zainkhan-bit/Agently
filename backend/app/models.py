@@ -5,7 +5,7 @@ from app.modules.agents.models import Agent, AgentVersion
 from app.modules.conversations.models import Conversation, MessageSource, StoredMessage
 from app.modules.identity.models import AuthThrottleEvent, User, UserSession
 from app.modules.jobs.models import Job
-from app.modules.knowledge.models import KnowledgeChunk, KnowledgeSource
+from app.modules.knowledge.models import KnowledgeChunk, KnowledgeFile, KnowledgeSource
 from app.modules.memory.models import MemoryNote, MemorySetting
 from app.modules.operations.models import WorkerHeartbeat
 from app.modules.providers.tables import ProviderSpend
@@ -23,6 +23,7 @@ __all__ = [
     "Execution",
     "Job",
     "KnowledgeChunk",
+    "KnowledgeFile",
     "KnowledgeSource",
     "Membership",
     "MemoryNote",

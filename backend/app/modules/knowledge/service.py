@@ -62,7 +62,7 @@ def add_source(
         size = incoming.stat().st_size
         digest = _sha256(incoming)
         source = _record(db, context, agent_id, shown, kind, size, digest)
-        storage.place(incoming, source.storage_name)
+        storage.keep(db, incoming, source.storage_name)
         try:
             db.commit()
         except BaseException:

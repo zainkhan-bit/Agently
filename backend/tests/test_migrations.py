@@ -26,6 +26,7 @@ APP_TABLES = {
     "provider_spend",
     "usage_records",
     "worker_heartbeats",
+    "knowledge_files",
     "conversations",
     "messages",
     "executions",

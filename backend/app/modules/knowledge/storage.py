@@ -11,14 +11,15 @@ import re
 import secrets
 import time
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.modules.knowledge.models import KnowledgeSource
+from app.modules.knowledge.models import KnowledgeFile, KnowledgeSource
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,54 @@ def place(incoming: Path, storage_name: str) -> Path:
         raise FileExistsError("storage name taken")
     os.replace(incoming, target)
     return target
+
+
+def in_database() -> bool:
+    return get_settings().knowledge_file_store == "database"
+
+
+def keep(db: Session, incoming: Path, storage_name: str) -> None:
+    """Keep a checked file under its name. In the database, it is written in the caller's
+    transaction, with its record; on disk, it is moved now (the caller removes it if the
+    transaction then fails)."""
+    if in_database():
+        if not NAME.fullmatch(storage_name):
+            raise ValueError("not a storage name")
+        db.add(KnowledgeFile(storage_name=storage_name, content=incoming.read_bytes()))
+        db.flush()
+    else:
+        place(incoming, storage_name)
+
+
+@contextmanager
+def readable(db: Session, storage_name: str) -> Iterator[Path | None]:
+    """A local path to the stored file for as long as the block runs, or None if it is gone.
+
+    From the database, the bytes are copied to a private file that is removed afterwards, and
+    the transaction that read them is ended first, so no connection is held while it is used.
+    A file kept by the other store (uploaded before KNOWLEDGE_FILE_STORE changed) is found too.
+    """
+    path = path_of(storage_name)
+    if not in_database() and path.is_file():
+        yield path
+        return
+    content = db.scalar(
+        select(KnowledgeFile.content).where(KnowledgeFile.storage_name == storage_name)
+    )
+    # Ends the read-only transaction, giving the connection back. A commit, not a rollback:
+    # a rollback would expire the caller's objects, and the job's lease must stay the one this
+    # worker claimed, or a worker whose lease ran out could not tell it had been replaced.
+    db.commit()
+    if content is None:
+        yield path if path.is_file() else None
+        return
+    copy = incoming_path()
+    try:
+        copy.write_bytes(content)
+        del content
+        yield copy
+    finally:
+        discard(copy)
 
 
 def discard(path: Path) -> None:

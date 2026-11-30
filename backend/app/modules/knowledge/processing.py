@@ -63,8 +63,8 @@ def process_source(db: Session, job: Job) -> None:
     kind, storage_name = source.kind, source.storage_name
     db.commit()  # gives the connection back: extraction can take a while
 
-    path = storage.path_of(storage_name)
-    outcome = _extract(path, kind) if path.is_file() else "file_missing"
+    with storage.readable(db, storage_name) as path:
+        outcome = _extract(path, kind) if path is not None else "file_missing"
     if isinstance(outcome, str):
         record_failure(db, job, outcome)
         return

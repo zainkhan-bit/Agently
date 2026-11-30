@@ -25,6 +25,7 @@
       "backend/tests/test_gemini.py",
       "backend/tests/test_health.py",
       "backend/tests/test_knowledge.py",
+      "backend/tests/test_knowledge_file_store.py",
       "backend/tests/test_knowledge_search.py",
       "backend/tests/test_memory_api.py",
       "backend/tests/test_memory_check_script.py",

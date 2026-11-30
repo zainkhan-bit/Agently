@@ -110,6 +110,10 @@ class Settings(BaseSettings):
 
     # Knowledge files. Empty = backend/var/knowledge. Never inside a folder that is served.
     knowledge_storage_dir: str = ""
+    # Where uploaded files are kept: "disk" (KNOWLEDGE_STORAGE_DIR, shared by an API and worker
+    # on one machine) or "database" (PostgreSQL, for a worker on another machine, as on Railway,
+    # where services cannot share a disk). Switching does not move files already uploaded.
+    knowledge_file_store: Literal["disk", "database"] = "disk"
     knowledge_max_file_bytes: int = Field(default=10_000_000, gt=0, le=100_000_000)
     knowledge_storage_limit_per_workspace_bytes: int = Field(default=200_000_000, gt=0)
     knowledge_sources_per_agent: int = Field(default=100, gt=0)
