@@ -17,6 +17,7 @@ from app.modules.memory import router as memory
 from app.modules.runtime import router as runtime
 from app.modules.tools import router as tools
 from app.modules.tools.registry import check_registry, get_registry
+from app.modules.usage import router as usage
 from app.modules.workspaces import router as workspaces
 
 
@@ -51,6 +52,7 @@ def create_app() -> FastAPI:
     app.include_router(memory.router, prefix="/api")
     app.include_router(tools.router, prefix="/api")
     app.include_router(agent_builder.router, prefix="/api")
+    app.include_router(usage.router, prefix="/api")
     return app
 
 

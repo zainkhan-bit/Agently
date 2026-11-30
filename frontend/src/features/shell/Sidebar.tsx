@@ -28,6 +28,7 @@ export function Sidebar({ user, workspaces, routeId, pathname, onNavigate }: Pro
     links.unshift(
       { href: `/workspaces/${active.id}`, label: "Dashboard" },
       { href: `/workspaces/${active.id}/agents`, label: "My Agents" },
+      { href: `/workspaces/${active.id}/usage`, label: "Usage" },
       { href: `/workspaces/${active.id}/settings`, label: "Settings" },
     );
   } else if (workspaces.length > 0) {

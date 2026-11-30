@@ -10,6 +10,7 @@ from app.modules.memory.models import MemoryNote, MemorySetting
 from app.modules.providers.tables import ProviderSpend
 from app.modules.runtime.models import Execution
 from app.modules.tools.models import ToolApproval, ToolCallRecord
+from app.modules.usage.models import UsageRecord
 from app.modules.workspaces.models import Membership, Workspace
 
 __all__ = [
@@ -31,6 +32,7 @@ __all__ = [
     "ToolApproval",
     "ToolCallRecord",
     "User",
+    "UsageRecord",
     "UserSession",
     "Workspace",
 ]

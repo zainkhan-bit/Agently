@@ -1,0 +1,203 @@
+"use client";
+
+import { useCallback, useEffect, useId, useState } from "react";
+
+import { ErrorRetry } from "@/components/ErrorRetry";
+import { PageHeading } from "@/components/PageHeading";
+import { WorkspaceMissing } from "@/features/workspaces/WorkspaceMissing";
+import { ApiError, apiFetch, errorMessage } from "@/lib/api";
+import { usePageRouter } from "@/lib/usePageRouter";
+
+import { formatCost, formatCount, formatMonth } from "./format";
+import type { AgentUsage, MemberUsage, Totals, Usage } from "./types";
+
+type State =
+  | { kind: "loading" }
+  | { kind: "ready"; usage: Usage }
+  | { kind: "missing" }
+  | { kind: "error"; message: string };
+
+const cardClass = "rounded-md border border-current p-4";
+const cellClass = "border-b border-current px-2 py-1 text-left align-top";
+const numberClass = `${cellClass} text-right tabular-nums`;
+
+function agentLabel(row: AgentUsage): string {
+  if (row.kind === "builder") return "Agent builder (drafts)";
+  if (row.kind === "deleted") return "Deleted agents";
+  return row.name ?? "Agent";
+}
+
+function memberLabel(row: MemberUsage): string {
+  return row.email ?? "Former members";
+}
+
+type TableProps<T> = {
+  caption: string;
+  heading: string;
+  rows: T[];
+  label: (row: T) => string;
+  rowKey: (row: T, index: number) => string;
+};
+
+function UsageTable<T extends { totals: Totals }>({
+  caption,
+  heading,
+  rows,
+  label,
+  rowKey,
+}: TableProps<T>) {
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-sm">
+        <caption className="mb-2 text-left font-semibold">{caption}</caption>
+        <thead>
+          <tr>
+            <th scope="col" className={cellClass}>
+              {heading}
+            </th>
+            <th scope="col" className={numberClass}>
+              Model calls
+            </th>
+            <th scope="col" className={numberClass}>
+              Tokens in
+            </th>
+            <th scope="col" className={numberClass}>
+              Tokens out
+            </th>
+            <th scope="col" className={numberClass}>
+              Estimated cost
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={rowKey(row, index)}>
+              <th scope="row" className={`${cellClass} font-normal break-words`}>
+                {label(row)}
+              </th>
+              <td className={numberClass}>{formatCount(row.totals.calls)}</td>
+              <td className={numberClass}>{formatCount(row.totals.input_tokens)}</td>
+              <td className={numberClass}>{formatCount(row.totals.output_tokens)}</td>
+              <td className={numberClass}>{formatCost(row.totals.cost_nano_usd)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** What the workspace used: owners see everyone's, members their own. Never any content. */
+export function UsageView({ id }: { id: string }) {
+  const router = usePageRouter();
+  const monthId = useId();
+  const [month, setMonth] = useState<string | null>(null);
+  const [state, setState] = useState<State>({ kind: "loading" });
+
+  const load = useCallback(async () => {
+    setState({ kind: "loading" });
+    const query = month ? `?month=${encodeURIComponent(month)}` : "";
+    try {
+      const { data } = await apiFetch<Usage>(
+        `/workspaces/${encodeURIComponent(id)}/usage${query}`,
+        { cache: "no-store" },
+      );
+      setState({ kind: "ready", usage: data });
+    } catch (caught) {
+      const status = caught instanceof ApiError ? caught.status : 0;
+      if (status === 401) router.replace("/login");
+      else if (status === 404) setState({ kind: "missing" });
+      else setState({ kind: "error", message: errorMessage(caught) });
+    }
+  }, [id, month, router]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (state.kind === "missing") return <WorkspaceMissing />;
+  const usage = state.kind === "ready" ? state.usage : null;
+  const own = usage?.scope === "own";
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeading title="Usage">Usage</PageHeading>
+      <p>
+        {usage === null
+          ? "Model calls, tokens and estimated costs."
+          : own
+            ? "Only your own use of this workspace. Owners see everyone's."
+            : "Everyone's use of this workspace, by agent and by member."}{" "}
+        Counts only: never what anyone wrote. Costs are estimates from the server&apos;s price
+        list.
+      </p>
+      <label htmlFor={monthId} className="flex w-fit flex-col gap-1">
+        Month (UTC)
+        <input
+          id={monthId}
+          type="month"
+          min="2020-01"
+          value={month ?? usage?.month ?? ""}
+          onChange={(event) => setMonth(event.target.value || null)}
+          className="rounded-md border border-current px-2 py-1"
+        />
+      </label>
+      {state.kind === "loading" && <p role="status">Loading usage…</p>}
+      {state.kind === "error" && (
+        <ErrorRetry message={state.message} onRetry={() => void load()} />
+      )}
+      {usage !== null && (
+        <>
+          <h2 className="text-xl font-semibold">{formatMonth(usage.month)}</h2>
+          <dl className="grid gap-4 sm:grid-cols-3">
+            <div className={cardClass}>
+              <dt>Model calls</dt>
+              <dd className="text-2xl font-semibold">{formatCount(usage.totals.calls)}</dd>
+            </div>
+            <div className={cardClass}>
+              <dt>Tokens in / out</dt>
+              <dd className="text-2xl font-semibold">
+                {formatCount(usage.totals.input_tokens)} /{" "}
+                {formatCount(usage.totals.output_tokens)}
+              </dd>
+            </div>
+            <div className={cardClass}>
+              <dt>Estimated cost</dt>
+              <dd className="text-2xl font-semibold">{formatCost(usage.totals.cost_nano_usd)}</dd>
+            </div>
+          </dl>
+          {usage.totals.unknown_calls > 0 && (
+            <p>
+              {formatCount(usage.totals.unknown_calls)}{" "}
+              {usage.totals.unknown_calls === 1 ? "call" : "calls"} failed, stopped or timed out
+              before the provider reported tokens. They are counted as calls, but their tokens
+              and cost are unknown.
+            </p>
+          )}
+          {usage.totals.calls === 0 ? (
+            <p>No model calls this month.</p>
+          ) : (
+            <>
+              <UsageTable
+                caption={own ? "Your use by agent" : "By agent"}
+                heading="Agent"
+                rows={usage.by_agent}
+                label={agentLabel}
+                rowKey={(row, index) => `${row.kind}-${row.agent_id ?? index}`}
+              />
+              {usage.by_member !== null && (
+                <UsageTable
+                  caption="By member"
+                  heading="Member"
+                  rows={usage.by_member}
+                  label={memberLabel}
+                  rowKey={(row, index) => row.user_id ?? `former-${index}`}
+                />
+              )}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

@@ -1,6 +1,7 @@
 """What every model provider must do. Knows nothing about what the text is used for."""
 
 import threading
+import uuid
 from collections.abc import Generator, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -60,6 +61,8 @@ class Completion:
     input_tokens: int
     output_tokens: int  # thinking included
     tool_calls: tuple[ToolCall, ...] = ()
+    # Set by the spending limit: the provider_spend row this call settled, for the usage ledger.
+    spend_id: uuid.UUID | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)

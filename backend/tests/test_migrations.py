@@ -24,6 +24,7 @@ APP_TABLES = {
     "agents",
     "agent_versions",
     "provider_spend",
+    "usage_records",
     "conversations",
     "messages",
     "executions",

@@ -66,6 +66,8 @@ from app.modules.tools import validation
 from app.modules.tools.models import ToolCallRecord
 from app.modules.tools.registry import ToolContext, ToolSpec, get_registry
 from app.modules.tools.runner import run_tool
+from app.modules.usage import service as usage
+from app.modules.usage.models import APPROVAL_CONTINUE, CHAT, TOOL_FOLLOWUP
 from app.modules.workspaces.service import WorkspaceContext
 
 logger = logging.getLogger(__name__)
@@ -195,6 +197,8 @@ class Run:
         failure: AppError | None = None
         waiting: list = []  # calls of the last reply that wait for approval
         results: list[Message] = []
+        rounds = 0  # model calls made, each recorded in the usage ledger once it has ended
+        unrecorded = False
         try:
             while True:  # one model call per round; tool calls make another round
                 # The whole answer shares one deadline once tools are involved.
@@ -208,6 +212,7 @@ class Run:
                     break
                 call = self._call = _Call(self.provider, messages, offered, seconds)
                 call.start()
+                unrecorded = True
                 checked = time.monotonic()
                 completion = None
                 while completion is None and failure is None:
@@ -237,6 +242,8 @@ class Run:
                         failure = item
                 if not self._end_round():
                     failure = failure or ProviderError()
+                self._usage(rounds, completion, failure)
+                rounds, unrecorded = rounds + 1, False
                 if failure is not None:
                     break
                 said.append(completion.text)
@@ -264,6 +271,8 @@ class Run:
         finally:
             self._end_call()  # before anything is settled: until then, the call is running
             self._free_slot()
+            if unrecorded:  # the reader went away during a call: it was cancelled
+                self._usage(rounds, None, AnswerStoppedError())
         if isinstance(failure, AnswerDiscardedError):
             self._settled = True  # given up already: there is nothing left to record
             raise failure
@@ -288,6 +297,20 @@ class Run:
             self._store(whole, whole.text)
             return
         self._store(whole, self.before_shown + "".join(shown), cited)
+
+    def _usage(self, rounds: int, completion: Completion | None, failure) -> None:
+        """One model call of this answer, in the usage ledger."""
+        if self.resumable:
+            purpose = APPROVAL_CONTINUE
+        else:
+            purpose = CHAT if rounds == 0 else TOOL_FOLLOWUP
+        caller = usage.Caller(
+            workspace_id=self.context.workspace.id,
+            user_id=self.context.user_id,
+            agent_id=self.agent_id,
+            execution_id=self.execution_id,
+        )
+        usage.record(self.db, caller, purpose, completion, failure)
 
     def _cited(self, markers: MarkerFilter | None) -> list[Excerpt] | None:
         """The excerpts cited before a pause and now, each once, or None without documents."""

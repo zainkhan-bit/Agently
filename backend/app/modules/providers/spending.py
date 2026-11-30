@@ -5,6 +5,7 @@ when the call was never sent, or refused before any work (``ProviderError.unchar
 outcome keeps it, because the provider may have charged for it.
 """
 
+import dataclasses
 import json
 import logging
 import threading
@@ -99,8 +100,7 @@ class MeteredProvider:
             if error.uncharged:
                 self._correct(reservation, cost_nano_usd=0)
             raise
-        self._settle(reservation, completion)
-        return completion
+        return self._settle(reservation, completion)
 
     def stream(
         self,
@@ -131,7 +131,7 @@ class MeteredProvider:
                         self._correct(reservation, cost_nano_usd=0)
                     raise
                 if not isinstance(item, TextPiece):
-                    self._settle(reservation, item)
+                    item = self._settle(reservation, item)
                 yield item
         finally:
             inner.close()
@@ -161,13 +161,17 @@ class MeteredProvider:
             raise ProviderTimeoutError()
         return reservation, left
 
-    def _settle(self, reservation: uuid.UUID, completion: Completion) -> None:
+    def _settle(self, reservation: uuid.UUID, completion: Completion) -> Completion:
+        """The real cost, and the completion naming its spending row."""
         self._correct(
             reservation,
             cost_nano_usd=self._spec.cost(completion.input_tokens, completion.output_tokens),
             input_tokens=completion.input_tokens,
             output_tokens=completion.output_tokens,
         )
+        if isinstance(completion, Completion):
+            return dataclasses.replace(completion, spend_id=reservation)
+        return completion
 
     def _correct(self, reservation: uuid.UUID, **values: int) -> None:
         """If this fails, the reservation stays. An answer is already paid for, so it is kept."""

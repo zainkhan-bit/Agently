@@ -24,6 +24,8 @@ from app.modules.providers.contract import (
     ProviderError,
     ProviderNotConfiguredError,
 )
+from app.modules.usage import service as usage
+from app.modules.usage.models import BUILDER
 from app.modules.workspaces.service import WorkspaceContext
 
 logger = logging.getLogger(__name__)
@@ -59,16 +61,21 @@ def generate_draft(
             raise GenerationLimitError()
         # The call can take long: give the database connection back first.
         db.commit()
-        text = _call(provider, build_messages(answers.model_dump()))
+        text, completion = _call(provider, build_messages(answers.model_dump()))
     finally:
         _slots.release()
+    caller = usage.Caller(workspace_id=context.workspace.id, user_id=context.user_id)
+    usage.record(db, caller, BUILDER, completion, text if isinstance(text, Exception) else None)
     if isinstance(text, ProviderError):
         raise text
     return parse_draft(text)
 
 
-def _call(provider: Provider, messages: list[Message]) -> str | ProviderError:
-    """Returns errors instead of raising: theirs may hold private text, also as a cause."""
+def _call(
+    provider: Provider, messages: list[Message]
+) -> tuple[str | ProviderError, Completion | None]:
+    """Returns errors instead of raising: theirs may hold private text, also as a cause. Also
+    returns the completion, when there was one, for the usage ledger."""
     try:
         completion = provider.complete(
             messages,
@@ -76,13 +83,13 @@ def _call(provider: Provider, messages: list[Message]) -> str | ProviderError:
             max_output_tokens=MAX_OUTPUT_TOKENS,
         )
         if isinstance(completion, Completion) and isinstance(completion.text, str):
-            return completion.text
+            return completion.text, completion
         failure = ProviderError
     except Exception as error:  # noqa: BLE001 - nothing about it may be logged
         # Only the class survives, and only a known one.
         failure = type(error) if type(error) in KNOWN_ERRORS else ProviderError
     logger.warning("draft generation failed (%s)", failure.code)
-    return failure()
+    return failure(), None
 
 
 def _unique_keys(pairs: list[tuple[str, Any]]) -> None:

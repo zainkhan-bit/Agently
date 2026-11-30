@@ -24,7 +24,15 @@ from sqlalchemy.orm import Session
 from app.core import clock
 from app.core.database import get_db
 from app.main import create_app
-from app.models import AgentVersion, Base, Conversation, Execution, Membership, ToolApproval
+from app.models import (
+    AgentVersion,
+    Base,
+    Conversation,
+    Execution,
+    Membership,
+    ToolApproval,
+    UsageRecord,
+)
 from app.modules.conversations.dependencies import get_conversation
 from app.modules.conversations.service import store_message
 from app.modules.identity.router import PUBLIC_ROUTES
@@ -110,7 +118,7 @@ PRIVATE_MATRIX = [(verb, path) for verb, path in MATRIX if _parameters(path) - S
 GET_PATHS = [path for verb, path in MATRIX if verb == "GET"]
 
 # The parts, in the order scripts/run_tests.py runs them. Workspaces also takes the rest.
-PARTS = ("workspaces", "agents", "conversations", "knowledge", "memory", "tools")
+PARTS = ("workspaces", "agents", "conversations", "knowledge", "memory", "tools", "usage")
 
 
 def part_of(path: str) -> str:
@@ -119,6 +127,8 @@ def part_of(path: str) -> str:
         return "memory"
     if "/tools" in path or "/approvals" in path:
         return "tools"
+    if path.endswith("/usage") or path.endswith("/activity"):
+        return "usage"
     if "/conversations" in path:
         return "conversations"
     if "/sources" in path or "/knowledge" in path:
@@ -337,6 +347,7 @@ def tenants(make_client, db_session):
     ):
         _say(db_session, workspace, children, "B secret message")
         children["approval_id"] = _ask(db_session, workspace, children)
+        _use(db_session, workspace, children)
     _say(db_session, t.a_workspace, t.a_children, "A message")
     t.a_children["approval_id"] = _ask(db_session, t.a_workspace, t.a_children)
     # B's teammates: an owner and a member, each with a conversation of their own.
@@ -418,6 +429,30 @@ def _ask(session, workspace_id: str, children: dict) -> str:
     session.add(approval)
     session.commit()
     return str(approval.id)
+
+
+def _use(session, workspace_id: str, children: dict) -> None:
+    """A model call in the usage ledger, so that a usage summary would name the agent."""
+    workspace, user = uuid.UUID(workspace_id), uuid.UUID(children["user_id"])
+    session.add(
+        UsageRecord(
+            id=uuid.uuid4(),
+            workspace_id=workspace,
+            workspace_ref=workspace,
+            user_id=user,
+            user_ref=user,
+            agent_id=uuid.UUID(children["agent_id"]),
+            purpose="chat",
+            provider="mock",
+            model="mock",
+            status="succeeded",
+            input_tokens=1,
+            output_tokens=1,
+            cost_nano_usd=0,
+            created_at=clock.now(),
+        )
+    )
+    session.commit()
 
 
 def _agent(client, workspace_id: str, name: str) -> dict[str, str]:
