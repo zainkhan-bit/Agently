@@ -123,6 +123,12 @@ def register_error_handlers(app: FastAPI) -> None:
         logger.exception(
             "unhandled error (request_id=%s)", request_id, extra={"request_id": request_id}
         )
-        return error_response(
+        response = error_response(
             request, 500, "internal_error", "Something went wrong. Please try again."
         )
+        # Answered outside every middleware, the security headers' included.
+        from app.core.security_headers import HEADERS
+
+        for name, value in HEADERS:
+            response.headers[name.decode()] = value.decode()
+        return response

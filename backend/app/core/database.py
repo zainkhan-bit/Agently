@@ -24,6 +24,8 @@ NAMING_CONVENTION = {
 
 
 LOCK_NOT_AVAILABLE = "55P03"
+# A deadlock or a serialization failure aborts one side: like a lock timeout, retryable.
+RETRYABLE = frozenset({LOCK_NOT_AVAILABLE, "40P01", "40001"})
 
 
 class Base(DeclarativeBase):
@@ -118,7 +120,7 @@ def _busy_when_a_limited_write_times_out(context: ExceptionContext) -> None:
     sqlstate = getattr(context.original_exception, "sqlstate", None)
     # The idle timeout closes the connection, and on Windows the server's reason is lost, so any
     # disconnect counts. Not during COMMIT (no statement): it may have succeeded.
-    if sqlstate == LOCK_NOT_AVAILABLE or (context.is_disconnect and context.statement):
+    if sqlstate in RETRYABLE or (context.is_disconnect and context.statement):
         logger.warning("write gave up (%s)", sqlstate or "connection closed")
         raise BusyError() from context.original_exception
 

@@ -4,8 +4,9 @@ import type { NextConfig } from "next";
 // session cookies stay first-party (ADR-0003). BACKEND_URL is server-side only.
 const backendUrl = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
 
-// On every response, pages and proxied /api alike. A Content-Security-Policy is not set yet: it
-// should start in report-only mode, because a strict one can block the app's own scripts.
+// On the frontend's own responses. Proxied /api responses keep the backend's headers, which set
+// the same ones (backend/app/core/security_headers.py). A Content-Security-Policy is not set yet:
+// it should start in report-only mode, because a strict one can block the app's own scripts.
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },

@@ -163,8 +163,10 @@ def leave_all_for_deletion(db: Session, user_id: uuid.UUID) -> list[str]:
     its conversations and notes everywhere, go with the user row (ADR-0005 decision 5). Returns
     the stored files to remove once the deletion is committed. Does not commit.
 
-    The user row is locked first, so no ownership change of this user runs meanwhile, then each
-    workspace in id order, as every write in it does.
+    The user row is locked first, so no new membership of this user can appear, then each
+    workspace in id order. A promotion of this user, or a write of theirs on another device,
+    takes the same locks in the other order (the user row last), so the two can deadlock: the
+    database then aborts one, which is reported as busy (retry), never half done.
     """
     limit_write_time(db)
     db.execute(select(User.id).where(User.id == user_id).with_for_update())

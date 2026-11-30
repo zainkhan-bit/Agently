@@ -205,3 +205,18 @@ def test_a_connection_lost_at_commit_never_claims_nothing_changed(
     event.remove(test_engine, "handle_error", record)
     assert failed[0] == (None, True), "it must be the COMMIT that failed"
     assert response.status_code == 500
+
+
+@pytest.mark.parametrize("sqlstate", ["40P01", "40001"])
+def test_a_deadlock_in_a_limited_write_is_busy_not_a_crash(db_session, sqlstate) -> None:
+    from sqlalchemy import text
+
+    from app.core.database import limit_write_time
+    from app.core.errors import BusyError
+
+    limit_write_time(db_session)
+    with pytest.raises(BusyError):
+        db_session.execute(
+            text(f"DO $$ BEGIN RAISE EXCEPTION 'x' USING ERRCODE = '{sqlstate}'; END $$")
+        )
+    db_session.rollback()

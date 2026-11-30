@@ -43,9 +43,9 @@ def count(session, model, *where) -> int:
 
 def test_a_person_alone_in_their_workspace_deletes_everything(s, db_session) -> None:
     owner_id = uuid.UUID(s.owner_id)
-    personal = [
-        uuid.UUID(w["id"]) for w in s.owner.get("/api/workspaces").json() if w["id"] != s.workspace
-    ]
+    alone = s.owner.post("/api/workspaces", json={"name": "Only mine"})
+    assert alone.status_code == 201, alone.text
+    personal = [uuid.UUID(alone.json()["id"])]
     # The shared workspace has a member: make them an owner first, as the owner would.
     promoted = s.owner.patch(
         f"/api/workspaces/{s.workspace}/members/{s.member_id}", json={"role": "owner"}
@@ -115,3 +115,39 @@ def test_the_confirmation_must_be_typed_exactly(s, db_session, body) -> None:
 
 def test_signed_out_callers_delete_nothing(s, make_client) -> None:
     assert delete_account(make_client()).status_code == 401
+
+
+def test_a_refusal_after_the_right_password_does_not_count_as_a_failed_login(s, configure) -> None:
+    configure(login_limit_per_account_ip=2, login_limit_per_account=2)
+    for _ in range(3):
+        response = delete_account(s.owner)
+        assert (response.status_code, response.json()["error"]["code"]) == (409, "sole_owner")
+    assert login(s.owner, email="owner@example.com").status_code == 200
+
+
+def test_a_co_owned_workspace_stays(s, db_session) -> None:
+    workspace = f"/api/workspaces/{s.workspace}"
+    assert s.owner.patch(f"{workspace}/members/{s.member_id}", json={"role": "owner"}).is_success
+    assert delete_account(s.member).status_code == 204
+    assert count(db_session, Workspace, Workspace.id == uuid.UUID(s.workspace)) == 1
+    assert count(db_session, Membership, Membership.workspace_id == uuid.UUID(s.workspace)) == 1
+
+
+def test_the_files_of_deleted_workspaces_are_removed(s, monkeypatch) -> None:
+    from app.modules.identity import service as identity
+    from app.modules.workspaces import service as workspaces
+
+    removed: list[list[str]] = []
+    monkeypatch.setattr(workspaces, "leave_all_for_deletion", lambda db, user_id: ["stored-a"])
+    monkeypatch.setattr(identity.knowledge_storage, "remove", lambda names: removed.append(names))
+    assert delete_account(s.member).status_code == 204
+    assert removed == [["stored-a"]]
+
+
+def test_a_refused_deletion_removes_no_file(s, monkeypatch) -> None:
+    from app.modules.identity import service as identity
+
+    removed: list = []
+    monkeypatch.setattr(identity.knowledge_storage, "remove", lambda names: removed.append(names))
+    assert delete_account(s.owner).status_code == 409
+    assert removed == []

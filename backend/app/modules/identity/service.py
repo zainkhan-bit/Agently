@@ -97,6 +97,7 @@ def delete_account(db: Session, user: User, password: str, info: RequestInfo) ->
         events.log("account_delete_failed", info, user.id)
         raise WrongPasswordError()
     throttle.clear_after_login(db, limits, event_ids)
+    db.commit()  # the right password: a refusal below must not count as a failed sign-in
     user_id = user.id
     try:
         files = workspaces.leave_all_for_deletion(db, user_id)
