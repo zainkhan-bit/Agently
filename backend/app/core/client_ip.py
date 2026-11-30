@@ -1,5 +1,8 @@
 """Resolve the client IP without trusting header values the client controls."""
 
+import hmac
+import logging
+import time
 from collections.abc import Sequence
 from ipaddress import IPv6Address, ip_address, ip_network
 
@@ -45,7 +48,52 @@ def _valid_ip(value: str) -> str | None:
         return None
 
 
+logger = logging.getLogger(__name__)
+_last_mismatch_warning = [0.0]
+MISMATCH_WARNING_SECONDS = 60
+
+
+def _warn_of_a_mismatch() -> None:
+    """Once a minute at most: if our proxy's secret stops matching (a rotation done on one side
+    only), every visitor shares one throttling bucket, which must not go unnoticed."""
+    now = time.monotonic()
+    if now - _last_mismatch_warning[0] >= MISMATCH_WARNING_SECONDS:
+        _last_mismatch_warning[0] = now
+        logger.warning(
+            "a request named a client address without the right proxy secret: check that "
+            "PROXY_SHARED_SECRET is the same on Vercel and here (docs/DEPLOY.md)"
+        )
+
+
+# Set by the frontend proxy (frontend/src/middleware.ts), believed only with the shared secret.
+CLIENT_IP_HEADER = "x-agently-client-ip"
+PROXY_SECRET_HEADER = "x-agently-proxy-secret"  # noqa: S105 - a header name
+
+
+def from_trusted_proxy(headers, secret: str | None) -> str | None:
+    """The visitor's address named by our own proxy, or None.
+
+    Only when the request carries the shared secret (compared in constant time) and exactly one
+    valid address. Anyone else's copy of these headers is ignored.
+    """
+    if not secret:
+        return None
+    sent = headers.getlist(PROXY_SECRET_HEADER)
+    named = headers.getlist(CLIENT_IP_HEADER)
+    if len(sent) != 1 or len(named) != 1:
+        return None
+    if not hmac.compare_digest(sent[0].encode(), secret.encode()):
+        _warn_of_a_mismatch()
+        return None
+    return _valid_ip(named[0].strip())
+
+
 def get_client_ip(request: Request) -> str:
+    settings = get_settings()
+    secret = settings.proxy_shared_secret
+    named = from_trusted_proxy(request.headers, secret.get_secret_value() if secret else None)
+    if named is not None:
+        return named
     peer = request.client.host if request.client else "unknown"
-    hops = get_settings().trusted_proxy_hops or 0
+    hops = settings.trusted_proxy_hops or 0
     return resolve_client_ip(request.headers.getlist("x-forwarded-for"), peer, hops)

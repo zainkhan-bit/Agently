@@ -1,5 +1,7 @@
 """FastAPI application factory."""
 
+import logging
+
 from fastapi import FastAPI
 
 from app.core.config import get_settings
@@ -32,6 +34,17 @@ def create_app() -> FastAPI:
         settings.check_gemini()
     check_registry(get_registry())
     configure_logging(settings.log_level, settings.log_format)
+    if (
+        settings.is_production
+        and not settings.trusted_proxy_hops
+        and not settings.proxy_shared_secret
+    ):
+        # Allowed (a backend reached directly), but behind a proxy every visitor would share one
+        # throttling bucket: say so where the operator looks.
+        logging.getLogger(__name__).warning(
+            "client addresses come from the socket only: set PROXY_SHARED_SECRET or "
+            "TRUSTED_PROXY_HOPS behind a proxy (docs/DEPLOY.md)"
+        )
     app = FastAPI(
         title=f"{settings.brand_name} API",
         # Interactive docs only outside production.

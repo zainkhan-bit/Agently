@@ -4,10 +4,12 @@ The database URL comes from application settings, never from alembic.ini. Tests 
 callers) may instead pass an open connection via ``config.attributes["connection"]``.
 """
 
+import logging
 import sys
 from logging.config import fileConfig
 
 from alembic import context
+from sqlalchemy import text
 
 from app.core.database import DatabaseNotConfiguredError, get_engine
 from app.models import Base
@@ -21,10 +23,23 @@ if config.config_file_name is not None and config.attributes.get("configure_logg
 target_metadata = Base.metadata
 
 
+# Held while migrating, so two copies started at once (a restart, a second replica) take turns
+# instead of migrating together. Session-level, so it needs a direct connection, not a pooler.
+MIGRATION_LOCK_KEY = 0x4167656E746C7902
+
+
 def _run(connection) -> None:
     context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
-    with context.begin_transaction():
-        context.run_migrations()
+    connection.execute(text("SELECT pg_advisory_lock(:key)"), {"key": MIGRATION_LOCK_KEY})
+    try:
+        with context.begin_transaction():
+            context.run_migrations()
+    finally:
+        try:
+            connection.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": MIGRATION_LOCK_KEY})
+        except Exception:  # noqa: BLE001 - a lost connection also ends the lock
+            # Keep the migration's own error, not this one.
+            logging.getLogger("alembic.env").warning("migration lock not released explicitly")
 
 
 def run_migrations_online() -> None:
@@ -38,6 +53,7 @@ def run_migrations_online() -> None:
         sys.exit("DATABASE_URL is not configured; set it in the environment or backend/.env")
     with engine.connect() as connection:
         _run(connection)
+        connection.commit()  # the unlock's own transaction
 
 
 if context.is_offline_mode():

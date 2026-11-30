@@ -2,7 +2,7 @@
 
 How to run, watch and repair the server. For setting up a development machine, see `README.md`. The commands are written for Windows PowerShell from `backend/`; on Linux use `.venv/bin/...`.
 
-There is no production deployment yet. Before one, work through the deployment checklist in `PROJECT_STATUS.md` ("MVP exit gate").
+To deploy the beta (Neon, Railway, Vercel), follow `docs/DEPLOY.md`; it also lists every environment variable. On Railway, the API runs `alembic upgrade head` itself when it starts (`backend/start.sh`), and the worker waits for it; the commands below are for running the processes yourself.
 
 ## The three processes
 
@@ -88,6 +88,24 @@ Test a restore before accepting real data, and again every few months: an untest
 - `disk` (default): in `KNOWLEDGE_STORAGE_DIR` on the API's machine. The worker must run on the same machine.
 - `database`: in the `knowledge_files` table. Needed when the worker runs elsewhere, as on Railway, where each service has its own disk. Set it on **both** the API and the worker. Each file costs database space (up to `KNOWLEDGE_STORAGE_LIMIT_PER_WORKSPACE_BYTES` per workspace, 200 MB by default), so keep an eye on the database's size, and lower that limit on a small plan.
 - Switching is safe for files already uploaded: a file is looked for in the other store when it is not in the current one. Files are not moved, and deleting a source still removes its file in either store (on disk, best effort, swept later).
+
+## Resetting a password by hand (beta)
+
+There is no email service yet: nobody can reset their own password, and there is no screen to change it. Until there is, the operator resets it on request. The danger is giving someone else's account away, so the new password only ever goes to the account's own email address.
+
+1. **The request.** The person writes to the contact address in the Privacy Policy, **from the email address of the account**. A request from any other address is refused (reply that you can only act on mail from the account's address); never accept "I lost access to that mailbox".
+2. **Check the owner.** Reply **to the account's address** (start a new email to it; do not just press reply) with a short random code, for example `python -c "import secrets; print(secrets.token_hex(3))"`, and ask them to send it back. Only an answer from that address with that code counts. This proves they can read that mailbox now, not just that someone forged its sender.
+3. **Reset.** On your own computer, from `backend/`, with the production `DATABASE_URL` set for this shell only (PowerShell: `$env:DATABASE_URL = "<Neon direct string>"`; never in a file, never pasted into chat or a ticket):
+
+   ```
+   .venv\Scripts\python -m scripts.reset_password person@example.com --confirm
+   ```
+
+   It sets a random 24-character password, signs the account out on every device, forgets the account's failed sign-ins, and prints the new password **once**. Failures counted for the account together with their own network cannot be found by email (they are keyed on both, hashed), so after several failures from home they may have to wait up to 15 minutes (`LOGIN_WINDOW_MINUTES`): tell them. Without `--confirm` it changes nothing. Then close the shell (`Remove-Item Env:DATABASE_URL`).
+4. **Send it** to the account's address only, in a new email. Ask them to keep it in a password manager (there is no change-password screen yet), and to tell you at once if they did not ask for it.
+5. **Write down** the date, the account's id (not the password), and the email thread, in your own notes. The script logs nothing.
+
+If the email address no longer works and the person cannot prove they own the account another way, the answer is a new account; their old one can be deleted on request from its own address, or stays until the beta ends.
 
 ## Raising the beta's size (MAX_ACCOUNTS)
 

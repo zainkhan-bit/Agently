@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     # Proxies in front of the backend that append to X-Forwarded-For. None/0 = ignore the header.
     # The Next.js /api rewrite does NOT append, so it never counts as a hop.
     trusted_proxy_hops: int | None = Field(default=None, ge=0)
+    # Shared with the frontend proxy (Vercel): a request that carries it may name the visitor's
+    # address in X-Agently-Client-IP (docs/DEPLOY.md, section 2.3). 32+ characters.
+    proxy_shared_secret: SecretStr | None = None
 
     session_cookie_name: str = "agently_session"
     session_ttl_days: int = Field(default=14, gt=0)
@@ -162,6 +165,7 @@ class Settings(BaseSettings):
         "gemini_api_key",
         "tool_fingerprint_key",
         "turnstile_secret_key",
+        "proxy_shared_secret",
         mode="before",
     )
     @classmethod
@@ -200,6 +204,9 @@ class Settings(BaseSettings):
         key = self.tool_fingerprint_key
         if key is None or len(key.get_secret_value()) < 32:
             raise RuntimeError("TOOL_FINGERPRINT_KEY must be set (32+ characters) in production")
+        proxy = self.proxy_shared_secret
+        if proxy is not None and len(proxy.get_secret_value()) < 32:
+            raise RuntimeError("PROXY_SHARED_SECRET must be 32+ characters")
         turnstile = self.turnstile_secret_key
         if self.max_accounts > 0 and turnstile is None:
             raise RuntimeError("TURNSTILE_SECRET_KEY must be set in production while signup is on")

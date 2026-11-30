@@ -185,6 +185,10 @@ Stop the dev servers with `Ctrl+C`. Docker database: `docker compose down` (add 
 - **"API is not reachable"** — start the backend on port 8000 or set `BACKEND_URL` in `frontend/.env.local`.
 - **`npm install` hangs** — retry with `npm install --fetch-timeout=60000 --fetch-retries=3`.
 
+## Deployment
+
+The beta's setup on Neon, Railway and Vercel, every environment variable and a first-deploy smoke test: `docs/DEPLOY.md`. Running it day to day: `docs/RUNBOOK.md`.
+
 ## Security
 
 Never commit `.env` files or keys; the repository is public. How to report a vulnerability: `SECURITY.md`. Authentication rules: `docs/decisions/ADR-0003-session-authentication.md`. Running, watching and restoring the server: `docs/RUNBOOK.md`.
