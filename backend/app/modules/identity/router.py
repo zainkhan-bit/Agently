@@ -16,6 +16,8 @@ PUBLIC_ROUTES = frozenset(
     {
         ("GET", "/api/health"),
         ("GET", "/api/health/ready"),
+        # Guarded by its own bearer token (METRICS_TOKEN), and 404 without one: no session.
+        ("GET", "/api/internal/metrics"),
         ("POST", "/api/auth/register"),
         ("POST", "/api/auth/login"),
         ("POST", "/api/auth/logout"),

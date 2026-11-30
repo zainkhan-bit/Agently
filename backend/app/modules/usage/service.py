@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core import clock
 from app.core.config import get_settings
 from app.core.database import limit_write_time
+from app.core.metrics import METRICS
 from app.modules.agents.models import Agent, AgentVersion
 from app.modules.identity.models import User
 from app.modules.providers.contract import (
@@ -76,11 +77,15 @@ def record(
     purpose: str,
     completion: Completion | None,
     failure: Exception | None = None,
+    seconds: float | None = None,
 ) -> None:
     """One call. Commits. A link whose row was deleted meanwhile is left out. A call the
     spending limit refused was never sent, and is not a call."""
     if isinstance(failure, ProviderBudgetError):
         return
+    status = status_of(completion, failure)
+    if seconds is not None:
+        METRICS.model_call(purpose, seconds, status == SUCCEEDED)
     provider, model = provider_and_model()
     known = completion is not None and all(
         type(count) is int and count >= 0
@@ -92,7 +97,7 @@ def record(
         "purpose": purpose,
         "provider": provider,
         "model": model,
-        "status": status_of(completion, failure),
+        "status": status,
         "input_tokens": completion.input_tokens if known else None,
         "output_tokens": completion.output_tokens if known else None,
         "cost_nano_usd": (

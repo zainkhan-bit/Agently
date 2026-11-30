@@ -460,9 +460,11 @@ def test_a_failing_sweep_does_not_stop_the_worker(monkeypatch) -> None:
     monkeypatch.setattr(worker, "sweep", broken_sweep)
     monkeypatch.setattr(worker, "run_once", step)
     monkeypatch.setattr(worker.signal, "signal", lambda *args: None)
+    monkeypatch.setattr(worker, "beat", lambda worker_id: calls.append("beat"))
+    monkeypatch.setattr(worker, "goodbye", lambda worker_id: calls.append("goodbye"))
     with pytest.raises(SystemExit):
         worker.main()
-    assert calls == ["sweep", "step"]
+    assert calls == ["beat", "sweep", "step", "goodbye"]
 
 
 def test_the_child_prints_only_its_result(tmp_path, capsys) -> None:

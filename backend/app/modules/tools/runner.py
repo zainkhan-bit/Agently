@@ -5,6 +5,7 @@ after. A handler that does not is left behind and logged by name only. Nothing i
 reaches a log line: failures are reported by exception type, results never.
 """
 
+import contextvars
 import logging
 import threading
 import time
@@ -47,7 +48,9 @@ def run_tool(
         finally:
             done.set()
 
-    threading.Thread(target=work, name=f"tool-{tool.name}", daemon=True).start()
+    threading.Thread(
+        target=contextvars.copy_context().run, args=(work,), name=f"tool-{tool.name}", daemon=True
+    ).start()
     end = time.monotonic() + seconds
     while not done.wait(max(0.0, min(check_every, end - time.monotonic()))):
         if time.monotonic() >= end:

@@ -4,6 +4,7 @@ The key is only ever in the ``x-goog-api-key`` header: not in a URL, log line or
 Google sends is logged, except the HTTP status and a refusal reason from a fixed list.
 """
 
+import contextvars
 import json
 import logging
 import queue
@@ -106,7 +107,9 @@ class GeminiProvider:
             raise ProviderError(uncharged=True)
         call = _Call(self._client, timeout_seconds, deadline, url, body, cancel)
         try:
-            threading.Thread(target=call.run, name="gemini", daemon=True).start()
+            threading.Thread(
+                target=contextvars.copy_context().run, args=(call.run,), name="gemini", daemon=True
+            ).start()
         except BaseException:
             _workers.release()
             raise

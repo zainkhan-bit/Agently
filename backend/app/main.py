@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from app.core.config import get_settings
 from app.core.errors import register_error_handlers
 from app.core.logs import configure_logging
+from app.core.metrics import MetricsMiddleware
 from app.core.origin_guard import OriginGuardMiddleware
 from app.core.request_id import RequestIdMiddleware
 from app.modules import health
@@ -15,6 +16,7 @@ from app.modules.conversations import router as conversations
 from app.modules.identity import router as identity
 from app.modules.knowledge import router as knowledge
 from app.modules.memory import router as memory
+from app.modules.operations import router as operations
 from app.modules.runtime import router as runtime
 from app.modules.tools import router as tools
 from app.modules.tools.registry import check_registry, get_registry
@@ -28,7 +30,7 @@ def create_app() -> FastAPI:
     if settings.model_provider == "gemini":
         settings.check_gemini()
     check_registry(get_registry())
-    configure_logging(settings.log_level)
+    configure_logging(settings.log_level, settings.log_format)
     app = FastAPI(
         title=f"{settings.brand_name} API",
         # Interactive docs only outside production.
@@ -41,6 +43,7 @@ def create_app() -> FastAPI:
     # Last added is outermost: rejected requests still get a request ID.
     app.add_middleware(OriginGuardMiddleware, allowed_origins=settings.allowed_origins)
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(MetricsMiddleware)  # outermost: counts refusals and crashes too
     register_error_handlers(app)
     app.include_router(health.router, prefix="/api")
     app.include_router(identity.router, prefix="/api")
@@ -55,6 +58,7 @@ def create_app() -> FastAPI:
     app.include_router(agent_builder.router, prefix="/api")
     app.include_router(usage.router, prefix="/api")
     app.include_router(activity.router, prefix="/api")
+    app.include_router(operations.router, prefix="/api")
     return app
 
 

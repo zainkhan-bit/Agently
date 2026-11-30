@@ -1,0 +1,88 @@
+# Runbook — Agently
+
+How to run, watch and repair the server. For setting up a development machine, see `README.md`. The commands are written for Windows PowerShell from `backend/`; on Linux use `.venv/bin/...`.
+
+There is no production deployment yet. Before one, work through the deployment checklist in `PROJECT_STATUS.md` ("MVP exit gate").
+
+## The three processes
+
+| Process | Start | Stop | Needed for |
+|---|---|---|---|
+| API (FastAPI) | `.venv\Scripts\uvicorn app.main:app --port 8000 --no-proxy-headers` | Ctrl+C or SIGTERM | everything |
+| Worker | `.venv\Scripts\python -m app.worker` | Ctrl+C or SIGTERM: the running job finishes first, then it removes its heartbeat and logs `worker stopped` | processing uploaded knowledge files |
+| Frontend (Next.js) | `npm run build` then `npm run start` (from `frontend/`); `npm run dev` for development | Ctrl+C | the web interface |
+
+- Run migrations before starting a new version: `.venv\Scripts\alembic upgrade head`. Migrations are additive unless their header says otherwise; read the header first.
+- `--no-proxy-headers` is required on the API (see `README.md`). In production, put an edge proxy that appends to `X-Forwarded-For` in front and set `TRUSTED_PROXY_HOPS`.
+- Several workers may run; each job is claimed by one. Stopping the worker never loses a job: a job left `running` by a crash is retried when its lease runs out.
+
+## Health and metrics
+
+- `GET /api/health`: the process is up. Touches nothing else.
+- `GET /api/health/ready`: 200 when the database answers, 503 otherwise. It also reports the worker:
+  - `ok`: a worker beat within the last 60 seconds (workers beat every 15 seconds).
+  - `stale`: the newest beat is older. A worker hung or died without a clean stop.
+  - `none`: no worker is running.
+  - `unknown`: the heartbeat could not be read (the database is down).
+
+  Readiness does not fail on the worker: chat works without it, only uploads wait.
+- `GET /api/internal/metrics` with `Authorization: Bearer <METRICS_TOKEN>`: request counts by route template and status class, server errors, model call latency by purpose (count, failures, total and max milliseconds), jobs by status and the worker status. Without `METRICS_TOKEN` set, the route answers 404 to everyone. Counts are per API process and reset on restart. Use a long random token, and keep it out of logs and chat.
+
+## Logs
+
+- One JSON object per line (`LOG_FORMAT=json`, the default): `time`, `level`, `logger`, `message`, `request_id`, and `exception` (the class name only).
+- Every response carries `X-Request-ID`, and every error body has `request_id`. To follow one request, search the logs for that id. A caller may send its own safe id in `X-Request-ID`.
+- Logs never hold message text, notes, tool arguments or results, passwords, keys or provider error messages. An exception is logged by its class only. Keep it that way: do not add `repr()` of requests or rows to log lines.
+- `LOG_FORMAT=text` gives plain lines for reading locally. `LOG_LEVEL=DEBUG` is safe: the HTTP and database libraries stay quiet.
+- On the database server, set `log_error_verbosity = terse`, or PostgreSQL may log refused rows, message text included.
+
+## Common failures
+
+| Symptom | Likely cause | What to do |
+|---|---|---|
+| `/api/health/ready` 503, `database: unavailable` | PostgreSQL down, wrong `DATABASE_URL`, network | Check the database is running and reachable; the log line names only the error class. Restart the API once it is back (connections recover on their own). |
+| `database: not_configured` | `DATABASE_URL` missing | Set it in the environment (never commit it). |
+| `worker: none` or `stale`, uploads stay `pending` | No worker, or it hung | Start the worker. If `stale` persists, stop the old process (SIGTERM, then kill) and start a new one. Stale rows are forgotten after a day. |
+| Uploads end `failed` with `processing_failed` | A file the extractor could not read, or too large | Expected for bad files; the person sees the reason. Repeated failures for good files: check worker logs by request or job id. |
+| Chat says "The AI provider is not available" | Provider outage, wrong key, or the spending limit | Check the API log for `provider call refused (daily spending limit)` or `(monthly ...)`. Raise `PROVIDER_SPEND_LIMIT_DAILY`/`_MONTHLY` only on purpose. A key problem: see the next section. |
+| Chat answers "Sample answer, made without AI" | `MODEL_PROVIDER=mock` | Production refuses to start with the mock; locally it is intended. |
+| Many 429 responses | Login, signup, draft or message throttles | Normal under abuse. If everyone is throttled at once, the client IP is wrong: check the proxy and `TRUSTED_PROXY_HOPS`. |
+| API refuses to start with a `RuntimeError` | A production safety check | The message names the setting (for example `TOOL_FINGERPRINT_KEY`, `TRUSTED_PROXY_HOPS`, the Gemini tier). Fix the setting; do not weaken the check. |
+| An answer waits for approval forever | The person never decided | They can approve, deny or discard it; requests expire after `TOOL_APPROVAL_MINUTES`. |
+
+## Rotating the Gemini key
+
+The key is read from `GEMINI_API_KEY` at start, and only from the environment or `backend/.env` (never committed).
+
+1. In Google AI Studio, create a new key for the same project. Keep the old one for now.
+2. Put the new key in the server's environment (or its secret store). Never paste it into chat, tickets or logs.
+3. Restart the API processes one at a time. Each reads the key once at start.
+4. Send one test message with an agent, and check that `/api/internal/metrics` shows the chat call as not failed.
+5. Delete the old key in AI Studio. If the old key may have leaked, delete it first and accept a short outage.
+6. Check the spending cap in AI Studio is still set (required on the paid tier, ADR-0006).
+
+## Backups and restore
+
+PostgreSQL holds everything except uploaded files, which live under `KNOWLEDGE_STORAGE_DIR` (default `backend/var/knowledge`); back up both together.
+
+**Back up** (daily at least, and before every migration):
+
+```
+pg_dump --format=custom --no-owner --file agently-YYYYMMDD.dump "<database url without the +psycopg part>"
+```
+
+Copy the dump and the storage directory to storage the server cannot delete. Dumps hold private conversations: encrypt them and limit who can read them.
+
+**Restore** (into an empty database, with the API and worker stopped):
+
+1. Create the database: `createdb agently_restore`.
+2. `pg_restore --no-owner --dbname agently_restore agently-YYYYMMDD.dump`.
+3. Restore the storage directory from the same time.
+4. Point `DATABASE_URL` at the restored database, then run `.venv\Scripts\alembic upgrade head` (a dump from an older version is upgraded; never downgrade production).
+5. Start the API, check `/api/health/ready`, sign in and open a conversation. Then start the worker.
+
+Test a restore before accepting real data, and again every few months: an untested backup is not a backup.
+
+## Deleting accounts left by browser checks
+
+`.venv\Scripts\python -m scripts.delete_check_accounts --all` (development database only).

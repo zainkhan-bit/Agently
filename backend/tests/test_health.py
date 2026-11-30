@@ -8,6 +8,7 @@ from pydantic import SecretStr
 from app.core import database
 from app.core.config import get_settings
 from app.main import create_app
+from app.modules import health
 
 
 @pytest.fixture
@@ -35,9 +36,10 @@ def test_liveness_ok(client: TestClient) -> None:
 
 def test_readiness_ok_when_database_reachable(client, monkeypatch) -> None:
     monkeypatch.setattr(database, "check_database", lambda: "ok")
+    monkeypatch.setattr(health, "_worker", lambda: "none")
     response = client.get("/api/health/ready")
     assert response.status_code == 200
-    assert response.json() == {"status": "ready", "checks": {"database": "ok"}}
+    assert response.json() == {"status": "ready", "checks": {"database": "ok", "worker": "none"}}
 
 
 def test_readiness_reports_not_configured(client, monkeypatch, reset_caches) -> None:
@@ -65,7 +67,10 @@ def test_readiness_reports_unreachable_database_without_leaking_secret(
     with caplog.at_level(logging.DEBUG):
         response = client.get("/api/health/ready")
     assert response.status_code == 503
-    assert response.json() == {"status": "not_ready", "checks": {"database": "unavailable"}}
+    assert response.json() == {
+        "status": "not_ready",
+        "checks": {"database": "unavailable", "worker": "unknown"},
+    }
     assert secret not in response.text
     assert secret not in caplog.text
 

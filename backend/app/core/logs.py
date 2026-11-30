@@ -1,6 +1,10 @@
 """Logging setup. Libraries that see private text must not log, whatever LOG_LEVEL is."""
 
+import json
 import logging
+from datetime import UTC, datetime
+
+from app.core.request_id import request_id_var
 
 # httpx logs URLs at INFO, httpcore logs response headers at DEBUG.
 SILENT = ("httpx", "httpcore", "hpack", "h11", "h2")
@@ -23,7 +27,43 @@ def quiet_database_libraries() -> None:
             logging.getLogger(name).setLevel(logging.WARNING)
 
 
-def configure_logging(level: str) -> None:
-    logging.basicConfig(level=level, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+class RequestIdFilter(logging.Filter):
+    """Puts the request id on every record, whichever thread logs it."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not hasattr(record, "request_id"):
+            record.request_id = request_id_var.get()
+        return True
+
+
+class JsonFormatter(logging.Formatter):
+    """One JSON object per line. An exception is named by its class only: its message and
+    traceback may hold private text."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        entry = {
+            "time": datetime.fromtimestamp(record.created, UTC).isoformat(timespec="milliseconds"),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+            "request_id": getattr(record, "request_id", request_id_var.get()),
+        }
+        if record.exc_info and record.exc_info[0] is not None:
+            entry["exception"] = record.exc_info[0].__name__
+        return json.dumps(entry, ensure_ascii=False)
+
+
+TEXT_FORMAT = "%(asctime)s %(levelname)s %(name)s [%(request_id)s] %(message)s"
+
+
+def configure_logging(level: str, log_format: str = "json") -> None:
+    logging.basicConfig(level=level)
+    for handler in logging.getLogger().handlers:
+        if not any(isinstance(f, RequestIdFilter) for f in handler.filters):
+            handler.addFilter(RequestIdFilter())
+        if log_format == "json":
+            handler.setFormatter(JsonFormatter())
+        else:
+            handler.setFormatter(logging.Formatter(TEXT_FORMAT))
     silence_http_libraries()
     quiet_database_libraries()

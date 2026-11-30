@@ -2,12 +2,14 @@
 
     backend> .venv\\Scripts\\python -m app.worker
 
-Stop it with Ctrl+C. Several workers may run: each job is claimed by one of them.
+Stop it with Ctrl+C or SIGTERM: the running job finishes first. Several workers may run: each job
+is claimed by one of them. Each keeps a heartbeat row fresh, which /api/health/ready reports.
 """
 
 import logging
 import signal
 import sys
+import threading
 import time
 
 from sqlalchemy.orm import Session
@@ -19,6 +21,7 @@ from app.models import Base  # noqa: F401 - registers every table
 from app.modules.jobs import service as jobs
 from app.modules.jobs.models import PROCESS_SOURCE, Job
 from app.modules.knowledge import processing, storage
+from app.modules.operations import service as operations
 
 logger = logging.getLogger(__name__)
 
@@ -60,30 +63,58 @@ def sweep() -> None:
         logger.info("removed %d knowledge file(s) without a record", removed)
 
 
+def beat(worker_id: str) -> None:
+    with get_session_factory()() as db:
+        operations.beat(db, worker_id)
+
+
+def goodbye(worker_id: str) -> None:
+    try:
+        with get_session_factory()() as db:
+            operations.goodbye(db, worker_id)
+    except Exception as error:  # noqa: BLE001 - the row ages out; readiness then says stale
+        logger.warning("worker heartbeat not removed (%s)", type(error).__name__)
+
+
+def serve(stopping: threading.Event, worker_id: str | None = None) -> None:
+    """Work until asked to stop. A stop is seen between jobs: the running job always finishes,
+    then the heartbeat row goes."""
+    worker_id = worker_id or operations.new_worker_id()
+    logger.info("worker started")
+    swept = beaten = float("-inf")  # at once: the monotonic clock may start near zero
+    try:
+        while not stopping.is_set():
+            try:
+                if time.monotonic() - beaten > operations.BEAT_EVERY_SECONDS:
+                    beaten = time.monotonic()
+                    beat(worker_id)
+                if time.monotonic() - swept > SWEEP_EVERY_SECONDS:
+                    swept = time.monotonic()
+                    sweep()
+                busy = run_once()
+            except Exception as error:  # noqa: BLE001 - keep working; the database may come back
+                logger.error("worker step failed (%s)", type(error).__name__)
+                busy = False
+            if not busy:
+                stopping.wait(IDLE_SECONDS)  # a stop ends the wait at once
+    finally:
+        goodbye(worker_id)
+        logger.info("worker stopped")
+
+
 def main() -> int:
-    configure_logging(get_settings().log_level)
-    stopping = False
+    settings = get_settings()
+    configure_logging(settings.log_level, settings.log_format)
+    stopping = threading.Event()
 
     def stop(*_) -> None:
-        nonlocal stopping
-        stopping = True
+        if not stopping.is_set():
+            logger.info("worker stopping after the current job")
+        stopping.set()
 
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)
-    logger.info("worker started")
-    swept = float("-inf")  # sweep at once: the monotonic clock may start near zero
-    while not stopping:
-        try:
-            if time.monotonic() - swept > SWEEP_EVERY_SECONDS:
-                swept = time.monotonic()
-                sweep()
-            busy = run_once()
-        except Exception as error:  # noqa: BLE001 - keep working; the database may come back
-            logger.error("worker step failed (%s)", type(error).__name__)
-            busy = False
-        if not busy:
-            time.sleep(IDLE_SECONDS)
-    logger.info("worker stopped")
+    serve(stopping)
     return 0
 
 

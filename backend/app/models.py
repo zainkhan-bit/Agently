@@ -7,6 +7,7 @@ from app.modules.identity.models import AuthThrottleEvent, User, UserSession
 from app.modules.jobs.models import Job
 from app.modules.knowledge.models import KnowledgeChunk, KnowledgeSource
 from app.modules.memory.models import MemoryNote, MemorySetting
+from app.modules.operations.models import WorkerHeartbeat
 from app.modules.providers.tables import ProviderSpend
 from app.modules.runtime.models import Execution
 from app.modules.tools.models import ToolApproval, ToolCallRecord
@@ -34,5 +35,6 @@ __all__ = [
     "User",
     "UsageRecord",
     "UserSession",
+    "WorkerHeartbeat",
     "Workspace",
 ]

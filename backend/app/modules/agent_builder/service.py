@@ -6,6 +6,7 @@ Answers, prompts and model output are private and untrusted: never stored, never
 import json
 import logging
 import threading
+import time
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -61,11 +62,14 @@ def generate_draft(
             raise GenerationLimitError()
         # The call can take long: give the database connection back first.
         db.commit()
+        called = time.monotonic()
         text, completion = _call(provider, build_messages(answers.model_dump()))
+        seconds = time.monotonic() - called
     finally:
         _slots.release()
     caller = usage.Caller(workspace_id=context.workspace.id, user_id=context.user_id)
-    usage.record(db, caller, BUILDER, completion, text if isinstance(text, Exception) else None)
+    failure = text if isinstance(text, Exception) else None
+    usage.record(db, caller, BUILDER, completion, failure, seconds)
     if isinstance(text, ProviderError):
         raise text
     return parse_draft(text)

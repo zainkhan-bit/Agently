@@ -7,6 +7,7 @@ connection is held, so everything is checked again afterwards.
 Messages, instructions and answers are private: never logged and never part of an error.
 """
 
+import contextvars
 import logging
 import queue
 import threading
@@ -212,7 +213,7 @@ class Run:
                     break
                 call = self._call = _Call(self.provider, messages, offered, seconds)
                 call.start()
-                unrecorded = True
+                unrecorded, called = True, time.monotonic()
                 checked = time.monotonic()
                 completion = None
                 while completion is None and failure is None:
@@ -242,7 +243,7 @@ class Run:
                         failure = item
                 if not self._end_round():
                     failure = failure or ProviderError()
-                self._usage(rounds, completion, failure)
+                self._usage(rounds, completion, failure, time.monotonic() - called)
                 rounds, unrecorded = rounds + 1, False
                 if failure is not None:
                     break
@@ -272,7 +273,7 @@ class Run:
             self._end_call()  # before anything is settled: until then, the call is running
             self._free_slot()
             if unrecorded:  # the reader went away during a call: it was cancelled
-                self._usage(rounds, None, AnswerStoppedError())
+                self._usage(rounds, None, AnswerStoppedError(), time.monotonic() - called)
         if isinstance(failure, AnswerDiscardedError):
             self._settled = True  # given up already: there is nothing left to record
             raise failure
@@ -298,7 +299,9 @@ class Run:
             return
         self._store(whole, self.before_shown + "".join(shown), cited)
 
-    def _usage(self, rounds: int, completion: Completion | None, failure) -> None:
+    def _usage(
+        self, rounds: int, completion: Completion | None, failure, seconds: float | None = None
+    ) -> None:
         """One model call of this answer, in the usage ledger."""
         if self.resumable:
             purpose = APPROVAL_CONTINUE
@@ -310,7 +313,7 @@ class Run:
             agent_id=self.agent_id,
             execution_id=self.execution_id,
         )
-        usage.record(self.db, caller, purpose, completion, failure)
+        usage.record(self.db, caller, purpose, completion, failure, seconds)
 
     def _cited(self, markers: MarkerFilter | None) -> list[Excerpt] | None:
         """The excerpts cited before a pause and now, each once, or None without documents."""
@@ -721,7 +724,13 @@ class _Call:
         self._ended = threading.Event()
         self._lock = threading.Lock()
         self._owns_slot = False
-        self._thread = threading.Thread(target=self._run, name="answer", daemon=True)
+        self._thread = threading.Thread(
+            # The request's context: its log lines keep the request id.
+            target=contextvars.copy_context().run,
+            args=(self._run,),
+            name="answer",
+            daemon=True,
+        )
 
     def start(self) -> None:
         self._thread.start()

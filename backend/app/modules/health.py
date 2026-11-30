@@ -1,10 +1,14 @@
 """Liveness and readiness endpoints."""
 
+import logging
+
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from app.core import database
+from app.modules.operations import service as operations
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/health", tags=["health"])
 
 
@@ -23,6 +27,17 @@ def readiness() -> JSONResponse:
         status_code=200 if ready else 503,
         content={
             "status": "ready" if ready else "not_ready",
-            "checks": {"database": db_status},
+            # The worker is reported, not required: the web serves while uploads wait for one.
+            "checks": {"database": db_status, "worker": _worker() if ready else "unknown"},
         },
     )
+
+
+def _worker() -> str:
+    """ok, stale or none; unknown when it cannot be read. Never raises."""
+    try:
+        with database.get_session_factory()() as db:
+            return operations.worker_status(db)
+    except Exception as exc:  # noqa: BLE001 - readiness must report, not crash
+        logger.warning("worker heartbeat not read: %s", type(exc).__name__)
+        return "unknown"

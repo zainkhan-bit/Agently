@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     # Fail safe: forgetting to set it gets the production checks. Local .env sets development.
     environment: Literal["development", "test", "production"] = "production"
     log_level: str = "INFO"
+    # One JSON object per line, with the request id (Slice 6.3); "text" for reading locally.
+    log_format: Literal["json", "text"] = "json"
+    # The internal metrics endpoint answers only with this token; without it, 404 for everyone.
+    metrics_token: SecretStr | None = None
 
     # SecretStr keeps the password out of reprs/logs. None = not configured.
     database_url: SecretStr | None = None
