@@ -162,18 +162,18 @@ class MeteredProvider:
         return reservation, left
 
     def _settle(self, reservation: uuid.UUID, completion: Completion) -> Completion:
-        """The real cost, and the completion naming its spending row."""
-        self._correct(
+        """The real cost, and the completion naming its spending row once it holds that cost."""
+        corrected = self._correct(
             reservation,
             cost_nano_usd=self._spec.cost(completion.input_tokens, completion.output_tokens),
             input_tokens=completion.input_tokens,
             output_tokens=completion.output_tokens,
         )
-        if isinstance(completion, Completion):
+        if corrected and isinstance(completion, Completion):
             return dataclasses.replace(completion, spend_id=reservation)
         return completion
 
-    def _correct(self, reservation: uuid.UUID, **values: int) -> None:
+    def _correct(self, reservation: uuid.UUID, **values: int) -> bool:
         """If this fails, the reservation stays. An answer is already paid for, so it is kept."""
         try:
             with self._new_session() as session:
@@ -184,6 +184,8 @@ class MeteredProvider:
                 session.commit()
         except Exception as error:  # noqa: BLE001
             logger.warning("provider spending not corrected (%s)", type(error).__name__)
+            return False
+        return True
 
 
 def _reserve(session: Session, model: str, cost: int) -> uuid.UUID:

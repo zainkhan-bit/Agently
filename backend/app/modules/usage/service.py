@@ -10,7 +10,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from app.core import clock
@@ -18,7 +18,11 @@ from app.core.config import get_settings
 from app.core.database import limit_write_time
 from app.modules.agents.models import Agent, AgentVersion
 from app.modules.identity.models import User
-from app.modules.providers.contract import Completion, ProviderTimeoutError
+from app.modules.providers.contract import (
+    Completion,
+    ProviderBudgetError,
+    ProviderTimeoutError,
+)
 from app.modules.providers.models import GEMINI_MODELS
 from app.modules.runtime.models import Execution
 from app.modules.usage.models import (
@@ -73,7 +77,10 @@ def record(
     completion: Completion | None,
     failure: Exception | None = None,
 ) -> None:
-    """One call. Commits. If a linked row was deleted meanwhile, writes it without the links."""
+    """One call. Commits. A link whose row was deleted meanwhile is left out. A call the
+    spending limit refused was never sent, and is not a call."""
+    if isinstance(failure, ProviderBudgetError):
+        return
     provider, model = provider_and_model()
     known = completion is not None and all(
         type(count) is int and count >= 0
@@ -100,8 +107,7 @@ def record(
         "execution_id": caller.execution_id,
         "spend_id": completion.spend_id if completion is not None else None,
     }
-    if not _all_there(db, links):
-        links = {"spend_id": links["spend_id"]}
+    links = _present(db, links)
     for attempt in (links, {"spend_id": links["spend_id"]}):
         try:
             limit_write_time(db)
@@ -113,28 +119,27 @@ def record(
             logger.warning("usage not recorded (%s)", type(error).__name__)
 
 
-def _all_there(db: Session, links: dict) -> bool:
-    """Whether every linked row still exists. The links are checked at commit (they are
-    deferred), so a row deleted after this check makes the commit fail and the row is written
-    again without them."""
-    tables = (
-        (Workspace, links["workspace_id"]),
-        (User, links["user_id"]),
-        (Agent, links["agent_id"]),
-        (Execution, links["execution_id"]),
-    )
+_LINKED = {"workspace_id": Workspace, "user_id": User, "agent_id": Agent, "execution_id": Execution}
+
+
+def _present(db: Session, links: dict) -> dict:
+    """The links whose rows still exist, in one query: a deleted agent or execution never drops
+    the workspace or the person. The links are also checked at commit (they are deferred), so a
+    row deleted after this check makes the commit fail, and the row is written again with only
+    its spending link."""
+    asked = [name for name, table in _LINKED.items() if links[name] is not None]
+    if not asked:
+        return links
     try:
-        found = all(
-            db.scalar(select(table.id).where(table.id == value)) is not None
-            for table, value in tables
-            if value is not None
-        )
+        found = db.execute(
+            select(*(exists().where(_LINKED[name].id == links[name]).label(name) for name in asked))
+        ).one()
         db.commit()
-        return found
     except Exception as error:  # noqa: BLE001 - the insert tries with the links anyway
         db.rollback()
         logger.warning("usage links not checked (%s)", type(error).__name__)
-        return True
+        return links
+    return {**links, **{name: None for name in asked if not getattr(found, name)}}
 
 
 @dataclass
@@ -181,7 +186,8 @@ def summarize(db: Session, context: WorkspaceContext, month: str | None) -> Summ
     label, start, end = month_bounds(month)
     owner = context.role == "owner"
     where = [
-        UsageRecord.workspace_id == context.workspace.id,
+        # The copy, not the link: a workspace id is never reused, and membership was checked.
+        UsageRecord.workspace_ref == context.workspace.id,
         UsageRecord.created_at >= start,
         UsageRecord.created_at < end,
     ]

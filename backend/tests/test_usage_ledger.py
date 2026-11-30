@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app.models import Execution, ProviderSpend, UsageRecord
 from app.modules.agent_builder import service as builder
-from app.modules.providers.contract import Completion, ProviderTimeoutError
+from app.modules.providers.contract import Completion, ProviderBudgetError, ProviderTimeoutError
 from app.modules.providers.models import GEMINI_MODELS
 from app.modules.providers.spending import MeteredProvider
 from app.modules.runtime.service import AnswerInvalidError, AnswerStoppedError
@@ -204,9 +204,26 @@ def test_a_row_whose_links_went_away_during_the_call_is_still_written(c, db_sess
     gone = usage.Caller(uuid.UUID(c.workspace), uuid.UUID(c.member_id), uuid.uuid4(), uuid.uuid4())
     usage.record(db_session, gone, BUILDER, Completion("x", 3, 4))
     (row,) = rows(db_session)
-    assert (row.agent_id, row.execution_id, row.workspace_id, row.user_id) == (None,) * 4
+    assert (row.agent_id, row.execution_id) == (None, None)
+    # Only the missing links go: the workspace still counts the call.
+    assert (str(row.workspace_id), str(row.user_id)) == (c.workspace, c.member_id)
     assert (str(row.workspace_ref), str(row.user_ref)) == (c.workspace, c.member_id)
     assert (row.input_tokens, row.output_tokens) == (3, 4)
+    summary = c.owner.get(f"/api/workspaces/{c.workspace}/usage").json()
+    assert summary["totals"]["calls"] == 1
+
+
+def test_a_call_the_spending_limit_refused_is_not_a_call(c, db_session) -> None:
+    caller = usage.Caller(uuid.UUID(c.workspace), uuid.UUID(c.member_id))
+    usage.record(db_session, caller, BUILDER, None, ProviderBudgetError())
+    assert rows(db_session) == []
+
+
+def test_a_spending_row_that_was_not_corrected_is_not_linked(c, db_session, monkeypatch) -> None:
+    metered = MeteredProvider(Fake(), LITE, lambda: Borrowed(db_session))
+    monkeypatch.setattr(metered, "_correct", lambda reservation, **values: False)
+    completion = metered.complete([], timeout_seconds=20, max_output_tokens=100)
+    assert completion.spend_id is None
 
 
 def test_rows_survive_deleting_the_agent_the_member_and_the_workspace(c, db_session) -> None:

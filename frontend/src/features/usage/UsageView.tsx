@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { ErrorRetry } from "@/components/ErrorRetry";
 import { PageHeading } from "@/components/PageHeading";
@@ -47,7 +47,8 @@ function UsageTable<T extends { totals: Totals }>({
   rowKey,
 }: TableProps<T>) {
   return (
-    <div className="overflow-x-auto">
+    // Scrolls on narrow screens: focusable, so that a keyboard can scroll it too.
+    <div className="overflow-x-auto" role="region" aria-label={caption} tabIndex={0}>
       <table className="w-full border-collapse text-sm">
         <caption className="mb-2 text-left font-semibold">{caption}</caption>
         <thead>
@@ -93,8 +94,11 @@ export function UsageView({ id }: { id: string }) {
   const monthId = useId();
   const [month, setMonth] = useState<string | null>(null);
   const [state, setState] = useState<State>({ kind: "loading" });
+  // Only the newest request may change the page: an older, slower answer is ignored.
+  const latest = useRef(0);
 
   const load = useCallback(async () => {
+    const request = ++latest.current;
     setState({ kind: "loading" });
     const query = month ? `?month=${encodeURIComponent(month)}` : "";
     try {
@@ -102,8 +106,9 @@ export function UsageView({ id }: { id: string }) {
         `/workspaces/${encodeURIComponent(id)}/usage${query}`,
         { cache: "no-store" },
       );
-      setState({ kind: "ready", usage: data });
+      if (request === latest.current) setState({ kind: "ready", usage: data });
     } catch (caught) {
+      if (request !== latest.current) return;
       const status = caught instanceof ApiError ? caught.status : 0;
       if (status === 401) router.replace("/login");
       else if (status === 404) setState({ kind: "missing" });
@@ -137,12 +142,13 @@ export function UsageView({ id }: { id: string }) {
           id={monthId}
           type="month"
           min="2020-01"
+          max="2099-12"
           value={month ?? usage?.month ?? ""}
           onChange={(event) => setMonth(event.target.value || null)}
           className="rounded-md border border-current px-2 py-1"
         />
       </label>
-      {state.kind === "loading" && <p role="status">Loading usage…</p>}
+      <p role="status">{state.kind === "loading" ? "Loading usage…" : ""}</p>
       {state.kind === "error" && (
         <ErrorRetry message={state.message} onRetry={() => void load()} />
       )}
@@ -175,7 +181,7 @@ export function UsageView({ id }: { id: string }) {
             </p>
           )}
           {usage.totals.calls === 0 ? (
-            <p>No model calls this month.</p>
+            <p>No model calls in this month.</p>
           ) : (
             <>
               <UsageTable

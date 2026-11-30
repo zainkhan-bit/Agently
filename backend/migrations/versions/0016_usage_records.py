@@ -19,7 +19,9 @@ down_revision: str | None = "0015"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-# One delete can reach a row through two links: checked at commit, after every SET NULL.
+# Checked at commit. One delete can reach a row through two links (an agent and its executions):
+# a row written earlier in the same transaction is then checked once a SET NULL has updated it,
+# which an immediate check would refuse while the other target is still being deleted.
 LATE = {"deferrable": True, "initially": "DEFERRED"}
 
 

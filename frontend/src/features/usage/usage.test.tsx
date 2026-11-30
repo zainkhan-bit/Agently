@@ -91,7 +91,7 @@ describe("UsageView", () => {
   it("says when a month has no calls", async () => {
     body = { ...owners, totals: totals(0), by_agent: [], by_member: [] };
     render(<UsageView id="w1" />);
-    expect(await screen.findByText("No model calls this month.")).toBeTruthy();
+    expect(await screen.findByText("No model calls in this month.")).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
   });
 

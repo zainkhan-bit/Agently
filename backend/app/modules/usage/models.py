@@ -25,8 +25,9 @@ SUCCEEDED, FAILED, CANCELLED, TIMED_OUT = "succeeded", "failed", "cancelled", "t
 STATUSES = (SUCCEEDED, FAILED, CANCELLED, TIMED_OUT)
 
 
-# One delete can reach a row through two links (an agent and its executions). Checked at commit,
-# when every SET NULL has run, not in between.
+# Checked at commit. One delete can reach a row through two links (an agent and its executions):
+# a row written earlier in the same transaction is then checked once a SET NULL has updated it,
+# which an immediate check would refuse while the other target is still being deleted.
 _LATE = {"deferrable": True, "initially": "DEFERRED"}
 
 
