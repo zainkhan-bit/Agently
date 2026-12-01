@@ -37,6 +37,8 @@ describe("legal pages", () => {
     expect(text).toContain("people at Google may read them");
     expect(text).toContain("Do not enter personal or confidential information");
     expect(text).toContain("Cloudflare (Turnstile)");
+    expect(text).toContain("Database backups: about 1 day,");
+    expect(text).toContain("Server logs: about 7 days.");
   });
 
   it("states the age and region limits in the terms", () => {

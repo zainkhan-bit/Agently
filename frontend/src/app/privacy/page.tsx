@@ -7,6 +7,8 @@ import { LegalPage } from "@/features/legal/LegalPage";
 
 export const metadata: Metadata = { title: "Privacy Policy" };
 
+const days = (count: string) => (count === "1" ? "1 day" : `${count} days`);
+
 // DRAFT for the owner's review (PROJECT_STATUS.md). Written from what the app does today.
 export default function PrivacyPage() {
   return (
@@ -118,8 +120,11 @@ export default function PrivacyPage() {
           session (no content) stays until you delete your account.
         </li>
         <li>Records that limit repeated attempts: removed once they are a few hours old.</li>
-        <li>Server logs: about {legal.logDays} days.</li>
-        <li>Database backups: about {legal.backupDays} days, after which deleted data is gone from them too.</li>
+        <li>Server logs: about {days(legal.logDays)}.</li>
+        <li>
+          Database backups: about {days(legal.backupDays)}, after which deleted data is gone from
+          them too.
+        </li>
         <li>
           Usage records: kept after you delete your account, so that we can account for what the
           service cost. They keep a random account id but not your email; once logs and backups

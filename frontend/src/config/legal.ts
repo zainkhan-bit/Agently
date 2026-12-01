@@ -12,8 +12,10 @@ export const legal = {
   contactEmail: "muhammadzainkhan009@gmail.com",
   country: "Pakistan",
   databaseRegion: "Singapore (AWS ap-southeast-1)",
-  backupDays: "[BACKUP DAYS, e.g. 7]",
-  logDays: "[LOG DAYS, e.g. 30]",
+  // Neon free plan: a 6-hour restore window, so "about 1 day" at most.
+  backupDays: "1",
+  // Railway Hobby plan: 7 days of logs (docs.railway.com/reference/logging).
+  logDays: "7",
   securityPolicy: "https://github.com/zainkhan-bit/Agently/blob/main/SECURITY.md",
 } as const;
 
