@@ -28,7 +28,7 @@ You need accounts at Neon, Railway, Vercel, Cloudflare (free) and Google AI Stud
    - `TOOL_FINGERPRINT_KEY` (API): keys the fingerprints of tool arguments. Keep it stable.
    - `PROXY_SHARED_SECRET` (API **and** Vercel, the same value): proves a request came through Vercel.
    - `METRICS_TOKEN` (API, optional): for `/api/internal/metrics`. Leave unset to switch it off.
-3. **Gemini:** in Google AI Studio, create an API key on a project with **billing enabled** (the paid tier; production refuses `GEMINI_TIER=free`), and set a **monthly spending cap** for the project first. Nobody under 18, and no users in the EEA, UK or Switzerland during the beta (ADR-0006).
+3. **Gemini (beta: free tier).** In Google AI Studio, create an API key. The beta runs on the **free tier**: production allows it only with `ALLOW_FREE_GEMINI_IN_PRODUCTION=true`, logs a warning at every start, and every place people type says that Google may use and review what is sent. The Privacy Policy and Terms say the same. Free-tier rate limits apply; the app's own spend limits still count calls. Nobody under 18, and no users in the EEA, UK or Switzerland (ADR-0006). **Before real customers:** enable billing (the paid tier), set a monthly spending cap in AI Studio first, set `GEMINI_TIER=paid`, remove `ALLOW_FREE_GEMINI_IN_PRODUCTION`, and update the legal pages.
 4. **Cloudflare Turnstile:** dashboard → Turnstile → Add widget. Name it, add the hostname you will use on Vercel (for example `agently-beta.vercel.app`; you can add it after part 3 too), mode **Managed**. Copy the **site key** (public) and the **secret key**.
 
 ## 1. Neon (database)
@@ -80,7 +80,8 @@ Railway's "Config as Code" files (`railway.toml`) are deprecated and cannot be u
    TURNSTILE_SECRET_KEY=<from Cloudflare>
    MODEL_PROVIDER=gemini
    GEMINI_API_KEY=<from AI Studio>
-   GEMINI_TIER=paid
+   GEMINI_TIER=free
+   ALLOW_FREE_GEMINI_IN_PRODUCTION=true
    KNOWLEDGE_FILE_STORE=database
    MAX_ACCOUNTS=25
    DATABASE_CONNECT_TIMEOUT_SECONDS=10
@@ -181,7 +182,8 @@ Generate secrets with `python -c "import secrets; print(secrets.token_urlsafe(48
 | `TURNSTILE_SECRET_KEY` | yes while `MAX_ACCOUNTS` > 0 | Cloudflare Turnstile widget's secret key; test keys are refused |
 | `MODEL_PROVIDER` | yes for AI | `gemini` |
 | `GEMINI_API_KEY` | yes for AI | Google AI Studio key on a billed project |
-| `GEMINI_TIER` | yes for AI | `paid` (production refuses `free`) |
+| `GEMINI_TIER` | yes for AI | `free` for the beta; `paid` before real customers |
+| `ALLOW_FREE_GEMINI_IN_PRODUCTION` | yes with `GEMINI_TIER=free` | `true` for the beta: production refuses the free tier without it, and logs a warning with it |
 | `KNOWLEDGE_FILE_STORE` | yes on Railway | `database` (the worker is another machine) |
 | `MAX_ACCOUNTS` | no (25) | the beta's size; `0` closes signup (runbook) |
 | `DATABASE_CONNECT_TIMEOUT_SECONDS` | no (3) | `10` on Neon, whose compute may be waking up |

@@ -5,8 +5,8 @@
 // record the new version.
 
 export const legal = {
-  version: "2026-11-30",
-  updated: "30 November 2026",
+  version: "2026-12-01",
+  updated: "1 December 2026",
   // Placeholders the owner must replace.
   operator: "Zain Khan",
   contactEmail: "muhammadzainkhan009@gmail.com",

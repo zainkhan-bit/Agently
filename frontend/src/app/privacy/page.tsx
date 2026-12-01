@@ -58,7 +58,20 @@ export default function PrivacyPage() {
       <p>
         To run your account and your agents, keep the service secure (stopping password guessing
         and automated signups), keep AI costs within limits, and fix problems. We do not sell your
-        data, show ads, or use your content to train AI models.
+        data or show ads, and we do not train AI models on your content ourselves. During the beta,
+        Google may use what is sent to it to improve its products: see below.
+      </p>
+
+      <h2>During the beta: Google&apos;s free tier</h2>
+      <p>
+        <strong>
+          The beta uses the free tier of Google&apos;s Gemini API. On the free tier, Google may use
+          your prompts and the answers to improve its products, and people at Google may read them.
+          Do not enter personal or confidential information, yours or anyone else&apos;s, in
+          messages, agent descriptions, memory notes or documents.
+        </strong>{" "}
+        Every place where you type says so too. We will update this policy, and tell signed-up
+        users, before moving to Google&apos;s paid service.
       </p>
 
       <h2>Who else handles it</h2>
@@ -68,9 +81,9 @@ export default function PrivacyPage() {
           message, Google receives it together with the agent&apos;s instructions, your memory
           notes for that agent, relevant excerpts from its documents, the results of tools it used,
           and recent messages of the conversation. When you use the agent builder, Google receives
-          your description of the agent you want. We use Gemini&apos;s paid service: under
-          Google&apos;s terms for it, Google does not use this content to improve its products; it
-          may keep it for a limited time to detect abuse and meet legal obligations.
+          your description of the agent you want. During the beta we use Gemini&apos;s free tier:
+          Google may use this content to improve its products, and people may review it (see
+          above).
         </li>
         <li>
           <strong>Cloudflare (Turnstile)</strong> checks that a signup, or a sign-in after several

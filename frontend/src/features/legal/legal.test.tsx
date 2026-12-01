@@ -33,7 +33,9 @@ describe("legal pages", () => {
     expect(text).toContain("18 or older");
     expect(text).toContain("European Economic Area, the United Kingdom or Switzerland");
     expect(text).toContain("Google (Gemini API)");
-    expect(text).toContain("paid service");
+    expect(text).toContain("free tier of Google's Gemini API");
+    expect(text).toContain("people at Google may read them");
+    expect(text).toContain("Do not enter personal or confidential information");
     expect(text).toContain("Cloudflare (Turnstile)");
   });
 
@@ -43,5 +45,7 @@ describe("legal pages", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Terms of Use" })).toBeInTheDocument();
     expect(text).toContain("18 or older");
     expect(text).toContain("United Kingdom or Switzerland");
+    expect(text).toContain("Google may review them");
+    expect(text).toContain("Do not enter personal or confidential information");
   });
 });

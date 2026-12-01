@@ -29,7 +29,7 @@ async function main(browser) {
   const footer = page.getByRole("navigation", { name: "Legal" });
 
   for (const [url, title, phrases] of [
-    ["/privacy", "Privacy Policy", ["18 or older", "Google (Gemini API)", "paid service", "Cloudflare (Turnstile)", "Neon"]],
+    ["/privacy", "Privacy Policy", ["18 or older", "Google (Gemini API)", "free tier of Google's Gemini API", "Cloudflare (Turnstile)", "Neon"]],
     ["/terms", "Terms of Use", ["18 or older", "United Kingdom or Switzerland", "AI answers can be wrong"]],
   ]) {
     await page.goto(`${BASE}${url}`, { waitUntil: "networkidle" });

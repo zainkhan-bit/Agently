@@ -46,7 +46,7 @@ class SignupFullError(PermissionDeniedError):
 
 
 # The date of the Terms and Privacy Policy in frontend/src/config/legal.ts. Change both together.
-TERMS_VERSION = "2026-11-30"
+TERMS_VERSION = "2026-12-01"
 
 # Held by every registration until it commits, so two cannot both take the last place.
 SIGNUP_LOCK_KEY = 0x4167656E746C7901

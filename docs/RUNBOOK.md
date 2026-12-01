@@ -59,7 +59,7 @@ The key is read from `GEMINI_API_KEY` at start, and only from the environment or
 3. Restart the API processes one at a time. Each reads the key once at start.
 4. Send one test message with an agent and check that it is answered (and, with one API process, that `/api/internal/metrics` counts the chat call as not failed).
 5. Delete the old key in AI Studio. If the old key may have leaked, delete it first and accept a short outage.
-6. Check the spending cap in AI Studio is still set (required on the paid tier, ADR-0006).
+6. On the paid tier, check the spending cap in AI Studio is still set (ADR-0006). The beta runs on the free tier (`ALLOW_FREE_GEMINI_IN_PRODUCTION=true`), which has rate limits and no bill.
 
 ## Backups and restore
 

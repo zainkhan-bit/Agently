@@ -150,6 +150,9 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash-lite"
     # What people are told depends on it. Google uses and reviews what the free tier receives.
     gemini_tier: Literal["free", "paid"] = "free"
+    # Production refuses the free tier unless this is set: an explicit, logged choice (the beta),
+    # with the free-tier notice shown everywhere people type. Switch to paid before customers.
+    allow_free_gemini_in_production: bool = False
     # All real provider calls together, in US dollars: the last 24 hours and the last 30 days.
     provider_spend_limit_daily: Decimal = Field(default=Decimal(1), gt=0, le=100_000)
     provider_spend_limit_monthly: Decimal = Field(default=Decimal(10), gt=0, le=100_000)
@@ -187,8 +190,15 @@ class Settings(BaseSettings):
             raise RuntimeError("GEMINI_API_KEY holds characters that a key cannot have")
         if self.gemini_model not in GEMINI_MODELS:
             raise RuntimeError(f"GEMINI_MODEL must be one of: {', '.join(GEMINI_MODELS)}")
-        if self.is_production and self.gemini_tier == "free":
-            raise RuntimeError("GEMINI_TIER must not be free in production")
+        if (
+            self.is_production
+            and self.gemini_tier == "free"
+            and not self.allow_free_gemini_in_production
+        ):
+            raise RuntimeError(
+                "GEMINI_TIER must not be free in production"
+                " unless ALLOW_FREE_GEMINI_IN_PRODUCTION=true"
+            )
         return key
 
     def check_production_safety(self) -> None:

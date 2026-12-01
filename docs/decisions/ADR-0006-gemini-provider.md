@@ -29,4 +29,5 @@
 - The limit is as accurate as Google's token counts and our price list. Read the pricing page again when changing a model.
 - Failures can use up the day early. If the database cannot record a call, none is made.
 - **Before any deployment:** the paid tier; a monthly spend cap in AI Studio (it can lag by about 10 minutes); nobody under 18 (Google's terms); users in the EEA, the UK and Switzerland require the paid tier.
+- **Amended 2026-12-01 (owner's decision):** the open beta launches on the free tier, because the paid tier needs a prepayment. Production allows it only with `ALLOW_FREE_GEMINI_IN_PRODUCTION=true` and logs a warning at start; every notice uses the free-tier wording; the Privacy Policy and Terms say that Google may use prompts and responses to improve its products and that people may review them, so users must not enter personal or confidential information. Switching to the paid tier is a must-fix before real customers.
 - `provider_spend` is not the usage ledger of ADR-0005. It names no person or workspace.

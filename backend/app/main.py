@@ -36,6 +36,17 @@ def create_app() -> FastAPI:
     configure_logging(settings.log_level, settings.log_format)
     if (
         settings.is_production
+        and settings.model_provider == "gemini"
+        and settings.gemini_tier == "free"
+    ):
+        # Allowed only by ALLOW_FREE_GEMINI_IN_PRODUCTION (check_gemini). Google may use and review
+        # what the free tier receives; every notice says so. Not for real customers.
+        logging.getLogger(__name__).warning(
+            "Gemini free tier in production: Google may use prompts and responses to improve its"
+            " products and people may review them; switch to GEMINI_TIER=paid before customers"
+        )
+    if (
+        settings.is_production
         and not settings.trusted_proxy_hops
         and not settings.proxy_shared_secret
     ):

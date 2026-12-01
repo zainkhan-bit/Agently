@@ -338,10 +338,33 @@ def test_production_refuses_the_free_tier(gemini_env) -> None:
         "TURNSTILE_SECRET_KEY": "0x4AAAAAAA" + "t" * 25,
     }
     gemini_env(**production)
+    with pytest.raises(RuntimeError, match="ALLOW_FREE_GEMINI_IN_PRODUCTION"):
+        create_app()
+    gemini_env(**production, ALLOW_FREE_GEMINI_IN_PRODUCTION="false")
     with pytest.raises(RuntimeError, match="GEMINI_TIER"):
         create_app()
     gemini_env(**production, GEMINI_TIER="paid")
     create_app()
+
+
+def test_production_runs_the_free_tier_only_when_allowed_and_says_so(gemini_env, caplog) -> None:
+    gemini_env(
+        ENVIRONMENT="production",
+        TRUSTED_PROXY_HOPS="1",
+        SESSION_COOKIE_SECURE="true",
+        TOOL_FINGERPRINT_KEY="k" * 32,
+        TURNSTILE_SECRET_KEY="0x4AAAAAAA" + "t" * 25,
+        ALLOW_FREE_GEMINI_IN_PRODUCTION="true",
+    )
+    with caplog.at_level("WARNING"):
+        create_app()
+    assert "Gemini free tier in production" in caplog.text
+    # Every place people type is told the free-tier terms.
+    assert selection.current_disclosure() == "gemini_free"
+
+
+def test_the_free_tier_is_not_allowed_by_default() -> None:
+    assert Settings.model_fields["allow_free_gemini_in_production"].default is False
 
 
 def test_the_tier_is_free_unless_declared() -> None:
