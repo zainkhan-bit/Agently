@@ -195,7 +195,7 @@ Undoing a bad edit means retyping up to 10,000 characters of instructions from m
 | Frontend | `npm test`, `npm run lint`, `npm run typecheck`, `npm run build` |
 | Browser checks | all of `docs/manual-checks/` against a production build |
 | Guards are tested | break key guards one at a time and see a failure |
-| Review | one independent Claude reviewer, security and concurrency |
+| Review | one independent reviewer, security and concurrency |
 | Repo gate | `/verify` right before commit |
 
 ## Definition of Done

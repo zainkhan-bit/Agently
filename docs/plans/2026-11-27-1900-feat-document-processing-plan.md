@@ -55,7 +55,7 @@
   app.worker`): the worker process loaded only some models, so every job failed with
   `NoReferencedTableError`. The tests import everything and could not see it. The worker now
   imports every model, and a test starts a fresh interpreter to prove it.
-- **One independent Claude reviewer, reading only.** No P0. Fixed: P1, a source whose every
+- **One independent reviewer, reading only.** No P0. Fixed: P1, a source whose every
   attempt died with its worker stayed "processing" forever (the job now fails it); P2, the DTD
   check was a byte scan that UTF-16 passed (expat itself now refuses any DTD, and the DOCX is
   read as a stream without building a tree); P2, a failing sweep killed the worker; P2, the child

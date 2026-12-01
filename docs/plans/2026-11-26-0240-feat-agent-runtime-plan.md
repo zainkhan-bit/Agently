@@ -157,7 +157,7 @@ Conversations can be stored but nothing answers. A model call is slow, costs mon
 | Backend, zero skips | `backend: .venv\Scripts\python -m pytest`, `ruff check .`, `ruff format --check .` |
 | Migration | `alembic upgrade head`, `check`, `downgrade -1`, `upgrade head` |
 | Guards are tested | break key guards one at a time and see a failure |
-| Review | one independent Claude reviewer, privacy and isolation |
+| Review | one independent reviewer, privacy and isolation |
 | Repo gate | `/verify` right before commit |
 
 ## Definition of Done

@@ -5,7 +5,7 @@
 
 ## Context
 
-`docs/MASTER_PRD.md` Q1 named Anthropic as the first real adapter. The owner has a Google Gemini key on the free tier.
+`docs/MASTER_PRD.md` Q1 named another provider as the first real adapter. The owner has a Google Gemini key on the free tier.
 
 ## Decision
 

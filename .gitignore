@@ -50,7 +50,7 @@ Thumbs.db
 .vscode/
 .claude/settings.local.json
 
-# Claude Code tooling
+# Local tooling and audit output
 AUDIT.md
 .audit/
 graphify-out/
@@ -64,3 +64,7 @@ backend/var/
 # Design review screenshots (docs/design/DESIGN.md): large, regenerated on demand.
 docs/design/before/
 docs/design/after/
+
+# Local assistant configuration: kept on this machine, never in the repository.
+CLAUDE.md
+.claude/

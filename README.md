@@ -158,13 +158,13 @@ npm run build
 Browser checks of the auth, workspace and dashboard journeys (frontend and backend running, from the repository root; needs the Playwright skill, adds nothing to the frontend). Each run deletes the accounts it registered; after an interrupted run, use `.venv\Scripts\python -m scripts.delete_check_accounts --all` from `backend/`:
 
 ```powershell
-node "$HOME\.claude\plugins\cache\playwright-skill\playwright-skill\5.0.0\skills\playwright-skill\run.js" docs/manual-checks/auth-browser-check.js
-node "$HOME\.claude\plugins\cache\playwright-skill\playwright-skill\5.0.0\skills\playwright-skill\run.js" docs/manual-checks/workspace-browser-check.js
-node "$HOME\.claude\plugins\cache\playwright-skill\playwright-skill\5.0.0\skills\playwright-skill\run.js" docs/manual-checks/dashboard-browser-check.js
-node "$HOME\.claude\plugins\cache\playwright-skill\playwright-skill\5.0.0\skills\playwright-skill\run.js" docs/manual-checks/agents-browser-check.js
-node "$HOME\.claude\plugins\cache\playwright-skill\playwright-skill\5.0.0\skills\playwright-skill\run.js" docs/manual-checks/versions-browser-check.js
-node "$HOME\.claude\plugins\cache\playwright-skill\playwright-skill\5.0.0\skills\playwright-skill\run.js" docs/manual-checks/builder-browser-check.js   # needs MODEL_PROVIDER=mock
-node "$HOME\.claude\plugins\cache\playwright-skill\playwright-skill\5.0.0\skills\playwright-skill\run.js" docs/manual-checks/chat-browser-check.js      # needs MODEL_PROVIDER=mock and MOCK_PROVIDER_SCENARIO=slow
+node "<playwright-skill dir>\run.js" docs/manual-checks/auth-browser-check.js
+node "<playwright-skill dir>\run.js" docs/manual-checks/workspace-browser-check.js
+node "<playwright-skill dir>\run.js" docs/manual-checks/dashboard-browser-check.js
+node "<playwright-skill dir>\run.js" docs/manual-checks/agents-browser-check.js
+node "<playwright-skill dir>\run.js" docs/manual-checks/versions-browser-check.js
+node "<playwright-skill dir>\run.js" docs/manual-checks/builder-browser-check.js   # needs MODEL_PROVIDER=mock
+node "<playwright-skill dir>\run.js" docs/manual-checks/chat-browser-check.js      # needs MODEL_PROVIDER=mock and MOCK_PROVIDER_SCENARIO=slow
 ```
 
 Real-provider test, from `backend/`. Without `--send` it only shows what would be sent:

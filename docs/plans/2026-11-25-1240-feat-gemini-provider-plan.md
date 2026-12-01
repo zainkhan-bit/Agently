@@ -34,7 +34,7 @@ A real key brings risks the mock never had: cost, private text leaving the serve
 
 ### Key Decisions
 
-- **Gemini, not Anthropic, is the first adapter.** Governs R1. (session-settled: user-directed — chosen over the PRD's Anthropic default: the owner has a Gemini key.)
+- **Gemini is the first adapter.** Governs R1. (session-settled: user-directed — chosen over the PRD's original default: the owner has a Gemini key.)
 - **Free tier for development; production refuses it.** Governs R12, R13. (session-settled: user-directed — chosen over paid or unknown: on free, Google may use and review what people type.)
 - **Dollar budget, reserved first and corrected after.** Governs R7 to R10. (session-settled: user-directed — chosen over a daily limit only or a call count: $1 a day and $10 a month limit money, not calls.)
 - **All of the guide's items; the agent `model` field stays empty.** Governs R3 to R5. (session-settled: user-directed — chosen over per-agent models or deferring tool calls: chat is the first thing that would use a choice.)

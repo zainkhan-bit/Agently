@@ -165,7 +165,7 @@ Two Slice 1.1 review findings become live risks once login exists. The seed scri
 
 ### Sources / Research
 
-- `.audit/pre-launch-security-audit.pdf` (gitignored): section 2 (checks 2.1–2.7), 6.1, 6.4, 6.5, and 10.5. MongoDB and Emergent items are mapped to this stack per `CLAUDE.md`.
+- `.audit/pre-launch-security-audit.pdf` (gitignored): section 2 (checks 2.1–2.7), 6.1, 6.4, 6.5, and 10.5. MongoDB and Emergent items are mapped to this stack per the project's working notes.
 - `docs/decisions/ADR-0003-session-authentication.md`: the session design this plan adopts and amends.
 - `docs/MASTER_PRD.md` AUTH-1 to AUTH-4, and `AGENT_BUILD_GUIDE.md` Slice 1.2 "Do" and "Test/verify" lists.
 - `docs/solutions/best-practices/guarded-self-managing-test-databases.md`: the Slice 1.1 query-parameter redirect lesson that KTD13 applies to the seed host check.

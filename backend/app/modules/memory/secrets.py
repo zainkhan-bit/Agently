@@ -33,7 +33,7 @@ _API_KEYS = [
         r"\bgithub_pat_[0-9A-Za-z_]{30,}",
         r"\bxox[abposr]-[0-9A-Za-z-]{10,}",  # Slack
         r"\b[sr]k_(?:live|test)_[0-9A-Za-z]{16,}",  # Stripe
-        r"\bsk-[0-9A-Za-z_-]{20,}",  # OpenAI, Anthropic and similar
+        r"\bsk-[0-9A-Za-z_-]{20,}",  # provider API keys that start with "sk-"
         r"\beyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}",  # JWT
     )
 ]

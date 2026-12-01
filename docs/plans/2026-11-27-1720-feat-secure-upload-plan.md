@@ -62,7 +62,7 @@
 - **Status values** are fixed now (`pending`, `processing`, `ready`, `failed`) so that 4.2 needs
   no constraint change; 4.1 only sets `pending`.
 
-## Review (one independent Claude reviewer, reading only)
+## Review (one independent reviewer, reading only)
 
 No P0. Fixed: an upload held a pooled connection idle in a transaction while its body arrived
 (P1: the rate-limit count now commits first); file names reached the access log through the query
