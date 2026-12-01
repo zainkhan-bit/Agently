@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductPreview } from "@/features/home/ProductPreview";
 
 import { MessageItem } from "./MessageItem";
-import { formatDay, formatTime, newDay } from "./time";
+import { formatClock, formatDay, formatTime, newDay } from "./time";
 import type { ChatMessage } from "./types";
 
 afterEach(cleanup);
@@ -21,20 +21,18 @@ const answer: ChatMessage = {
 };
 
 describe("MessageItem", () => {
-  it("shows the day only when asked, and keeps time and version out of sight", () => {
+  it("shows the day only when asked, the time always, and the version only in the tooltip", () => {
     render(
       <ol>
         <MessageItem message={answer} agentName="Helper" showDay />
       </ol>,
     );
     expect(screen.getByText(formatDay(answer.created_at))).toBeInTheDocument();
-    // The version is only in the tooltip and for screen readers, never shown as text.
-    const hidden = screen.getByText(`${formatTime(answer.created_at)}, version 3`);
-    expect(hidden).toHaveClass("sr-only");
-    expect(screen.getByTitle(`${formatTime(answer.created_at)}, version 3`)).toHaveAttribute(
-      "aria-hidden",
-      "true",
-    );
+    // The time is shown after the name; the version only in the tooltip and for screen readers.
+    const time = screen.getByTitle(`${formatTime(answer.created_at)}, version 3`);
+    expect(time).toHaveTextContent(formatClock(answer.created_at));
+    expect(screen.getByText(", version 3")).toHaveClass("sr-only");
+    expect(time).not.toHaveClass("reveal");
     expect(screen.getByText("Sources: hours.txt, page 2")).toBeInTheDocument();
   });
 

@@ -1189,3 +1189,9 @@ Phase 6 in detail (`AGENT_BUILD_GUIDE.md`):
 - **Review:** one independent Claude frontend and accessibility reviewer, reading only. No P0. Fixed: (P1) the focused skip link was hidden behind the fixed sidebar; (P2) the chat status line was removed from the accessibility tree while empty, so its next words could go unannounced; (P2) the pinned composer could cover focused content (now `scroll-padding-bottom`) and was tall on phones (the help line is for screen readers only there); (P2) the home page pulled the whole chat client bundle in (MessageItem now has its own file without client code); (P3) the tabs reuse the shared focus helper. Recorded, not changed: (P2) a sighted keyboard user on a device that can hover does not see the time of an agent's answer (no focusable element in it; the owner asked for time on hover; screen readers and the day headings still give it); (P3) "Danger zone" hides the delete headings from heading navigation until opened; the dark primary button is 2.3:1 against the page (its label carries it; text on it 8:1); two footers in browsers without `:has` (Firefox before 121); the email tooltip needs a mouse (screen readers read it whole).
 - **Verification:** frontend lint, typecheck, 331 tests, production build; backend `test_run_tests_script.py`.
 - **Commit / push:** branch `design-polish-2`, merged to `main`.
+
+### Chat: message times always shown
+- **Date:** 2026-12-01
+- **What changed:** each message shows its time, small and muted, after the sender ("Garden helper · 2:48 AM"); the full date and the agent's version stay in the tooltip, and screen readers also get the version. This also settles round 2's recorded gap: keyboard users now see the times.
+- **Tests:** `MessageItem.test.tsx` (time shown, version only in the tooltip and for screen readers); frontend 331. Browser check on the mock: chat 48 of 48 (slow mock).
+- **Commit / push:** branch `chat-time`, merged to `main`.

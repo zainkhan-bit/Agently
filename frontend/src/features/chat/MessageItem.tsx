@@ -37,10 +37,10 @@ export function MessageItem({
   showTime = true,
 }: MessageProps) {
   const mine = message.role === "user";
-  // The time shows on hover; the version only in the tooltip. Screen readers get both.
-  const detail =
-    formatTime(message.created_at) +
-    (!mine && message.agent_version !== null ? `, version ${message.agent_version}` : "");
+  // The time is always shown, small, after the name; the full date and the version are in the
+  // tooltip, and screen readers get the version too.
+  const version = !mine && message.agent_version !== null ? `version ${message.agent_version}` : "";
+  const detail = formatTime(message.created_at) + (version ? `, ${version}` : "");
   return (
     <li className="flex flex-col gap-3">
       {showDay && (
@@ -53,12 +53,11 @@ export function MessageItem({
           {!mine && <span aria-hidden="true" className="size-2 rounded-full bg-accent" />}
           {mine ? "You" : agentName}{" "}
           {showTime && (
-            <>
-              <span aria-hidden="true" title={detail} className="reveal text-xs font-normal text-muted">
-                {formatClock(message.created_at)}
-              </span>
-              <span className="sr-only">{detail}</span>
-            </>
+            <span title={detail} className="text-xs font-normal text-muted">
+              <span aria-hidden="true">· </span>
+              {formatClock(message.created_at)}
+              {version && <span className="sr-only">, {version}</span>}
+            </span>
           )}
         </span>
         <p className={textClass}>{message.content}</p>
